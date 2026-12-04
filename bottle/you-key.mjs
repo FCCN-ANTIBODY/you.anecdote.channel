@@ -18,7 +18,10 @@
 import { encodeIdentity, recipientOf, mintAgeIdentity } from "../anecdote.channel/composer/age-mint.mjs";
 
 const te = new TextEncoder();
-const SALT = () => te.encode(location.hostname + "/age/v1");
+// The purpose is the salt (D12: one credential, per-purpose secrets). "age" is the reader identity whose
+// public half goes into recipients.txt; "vault" is the backstage's, kept apart so publishing one recipient
+// never names the other. Changing a purpose string changes the identity: treat each as decide-once.
+const SALT = (purpose = "age") => te.encode(location.hostname + "/" + purpose + "/v1");
 const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
 const CRED = "you.credId";                // the credential id, so allowCredentials can name it (public, not secret)
 const FALLBACK = "you.fallbackIdentity";  // only ever set by mintFallback
@@ -47,12 +50,12 @@ export async function enroll() {
 }
 
 // The gesture: assert with prf evaluated at this origin's salt → an age identity, in memory only.
-export async function derive() {
+export async function derive(purpose = "age") {
   const credId = localStorage.getItem(CRED);
   const a = await navigator.credentials.get({ publicKey: {
     challenge: rnd(32), rpId: location.hostname, userVerification: "required",
     allowCredentials: credId ? [{ type: "public-key", id: unb64u(credId) }] : [],
-    extensions: { prf: { eval: { first: SALT() } } },
+    extensions: { prf: { eval: { first: SALT(purpose) } } },
   }});
   const r = a.getClientExtensionResults().prf;
   if (!r || !r.results || !r.results.first) throw new Error("the authenticator returned no prf result for this credential");

@@ -1,0 +1,65 @@
+// vault/vault.mjs — the backstage vault: named values sealed to one age recipient, opened one at a time.
+//
+// The vault keeps NO plaintext and NO identity. An entry is { name, note, recipient, sealed, at }, where
+// `sealed` is a real age v1 file (base64) addressed to `recipient` — the public half of the identity the
+// passkey derives at purpose "vault" (bottle/you-key.mjs). Adding a value needs only that public half, so
+// it needs no gesture; opening one needs the identity, so it always does.
+//
+// Because every entry is ciphertext, the whole vault can be exported as one JSON file and kept anywhere —
+// this phone's storage, the node's repository, a backup drive. Without the passkey it opens nothing.
+// What it DOES leak, and says so: the names, the notes, the sizes, and when each was sealed.
+
+import { encrypt, decrypt } from "../anecdote.channel/composer/age-seal.mjs";
+
+export const SCHEMA = "you.vault/v1";
+const te = new TextEncoder(), td = new TextDecoder();
+const b64 = (u8) => { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._\-\/]{0,63}$/;
+const RECIPIENT = /^age1[02-9ac-hj-np-z]{58}$/;
+
+export function empty(recipient) {
+  if (!RECIPIENT.test(recipient)) throw new Error("vault: not an age recipient");
+  return { schema: SCHEMA, recipient, entries: [] };
+}
+
+// Seal a value and put it under `name`, replacing any entry of that name. Returns a NEW vault.
+export async function put(vault, name, value, note = "") {
+  if (!NAME.test(name)) throw new Error("vault: a name is 1–64 of letters, digits, space . _ - /, starting with a letter or digit");
+  if (typeof value !== "string" || !value.length) throw new Error("vault: nothing to seal");
+  const sealed = await encrypt([vault.recipient], te.encode(value));
+  const entry = { name, note: String(note || ""), recipient: vault.recipient, sealed: b64(sealed), bytes: te.encode(value).length, at: new Date().toISOString() };
+  return { ...vault, entries: [...vault.entries.filter((e) => e.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
+export function remove(vault, name) {
+  return { ...vault, entries: vault.entries.filter((e) => e.name !== name) };
+}
+
+// Open ONE entry with the identity. The caller holds the result as briefly as it can.
+export async function open(identity, entry) {
+  return td.decode(await decrypt(identity, unb64(entry.sealed)));
+}
+
+// Read an exported vault back, refusing anything that is not one, or that is sealed to someone else.
+export function parse(text, expectRecipient) {
+  const v = JSON.parse(text);
+  if (!v || v.schema !== SCHEMA || !Array.isArray(v.entries)) throw new Error("vault: not a " + SCHEMA + " file");
+  if (!RECIPIENT.test(v.recipient)) throw new Error("vault: the file names no age recipient");
+  if (expectRecipient && v.recipient !== expectRecipient) throw new Error("vault: this file is sealed to a different passkey (" + v.recipient.slice(0, 14) + "…)");
+  for (const e of v.entries) {
+    if (!NAME.test(e.name) || typeof e.sealed !== "string") throw new Error("vault: a malformed entry");
+    if (e.recipient !== v.recipient) throw new Error("vault: entry " + e.name + " is sealed to a different recipient than the file says");
+  }
+  return v;
+}
+
+// Merge an imported vault into this one. Same name → the newer seal wins; nothing is silently dropped.
+export function merge(vault, other) {
+  if (other.recipient !== vault.recipient) throw new Error("vault: cannot merge vaults sealed to different recipients");
+  const by = new Map(vault.entries.map((e) => [e.name, e]));
+  for (const e of other.entries) { const mine = by.get(e.name); if (!mine || e.at > mine.at) by.set(e.name, e); }
+  return { ...vault, entries: [...by.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
+export const serialize = (vault) => JSON.stringify(vault, null, 2) + "\n";

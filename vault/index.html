@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<!-- vault/ — THE BACKSTAGE VAULT. Protected values live on the phone, sealed, and open one at a time.
+
+     The passkey derives an age identity at purpose "vault" (bottle/you-key.mjs, salt = <host>/vault/v1),
+     kept apart from the reader identity at "age" so publishing one recipient never names the other.
+     Only the PUBLIC half is remembered here, because sealing needs nothing more: adding a value takes no
+     gesture. Opening one always does — the identity is derived, used for that one value, and dropped.
+
+     WHAT IS KEPT ON THIS PHONE: the vault as ciphertext (localStorage "you.vault") and the vault
+     recipient. WHAT IS NEVER KEPT: any value in the clear, and the identity. A revealed value is shown
+     until you hide it, leave the page, or sixty seconds pass, whichever comes first.
+
+     WHAT LEAKS, SAID OUT LOUD: names, notes, sizes and seal times are plaintext, in storage and in an
+     export. Name things so that the list itself tells nobody anything you mind them knowing. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — vault</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1rem 1rem 3rem; font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin-inline: auto; }
+  h1 { font-size: 1.4rem; margin: .2rem 0 .4rem; } h2 { font-size: 1.1rem; margin-top: 1.6rem; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  button { font: inherit; padding: .55rem 1rem; margin: .3rem .3rem .3rem 0; border-radius: .5rem; cursor: pointer; }
+  input, textarea { font: inherit; padding: .45rem .55rem; width: 100%; box-sizing: border-box; margin: .2rem 0 .5rem; border-radius: .4rem; }
+  code { font-family: ui-monospace, Menlo, monospace; word-break: break-all; font-size: .9em; }
+  ul { list-style: none; padding: 0; } li { padding: .7rem 0; border-bottom: 1px solid rgba(127,127,127,.25); }
+  .name { font-weight: 600; } .meta { font-size: .85em; opacity: .7; }
+  .shown { display: block; margin-top: .5rem; padding: .6rem; background: rgba(127,127,127,.14); border-radius: .4rem; }
+</style>
+<body>
+<h1>vault</h1>
+<p class="muted">Values sealed to your passkey. Adding one needs no gesture; opening one always does. Nothing here is kept in the clear.</p>
+<p id="status" class="muted"></p>
+
+<section id="setup" hidden>
+  <h2>Set up</h2>
+  <p id="setup-why" class="muted"></p>
+  <button id="enroll" hidden>enroll — mint a passkey</button>
+  <button id="bind" hidden>set up the vault — the gesture</button>
+</section>
+
+<section id="main" hidden>
+  <h2>Values</h2>
+  <ul id="list"></ul>
+
+  <h2>Add or replace</h2>
+  <label>Name <input id="name" placeholder="stripe/restricted" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Value <input id="value" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Note <span class="muted">(stored in the clear)</span> <input id="note" placeholder="Checkout Sessions: Read" autocomplete="off"></label>
+  <button id="add">seal it</button>
+
+  <h2>Keep a copy</h2>
+  <p class="muted">The export is ciphertext and opens nothing without this passkey. Keep it with the node, on a drive, anywhere.</p>
+  <button id="export">export vault.json</button>
+  <label><span class="muted">import and merge</span> <input id="import" type="file" accept="application/json,.json"></label>
+  <p class="meta">sealed to <code id="recipient"></code></p>
+</section>
+
+<script type="module">
+import { capabilities, enroll, derive } from "../bottle/you-key.mjs";
+import { empty, put, remove, open, parse, merge, serialize } from "./vault.mjs";
+
+const $ = (id) => document.getElementById(id);
+const VAULT = "you.vault", RCPT = "you.vault.recipient", PURPOSE = "vault", SHOW_MS = 60000;
+const say = (text, cls = "muted") => { $("status").className = cls; $("status").textContent = text; };
+
+let recipient = localStorage.getItem(RCPT);
+let vault = null;
+try { vault = localStorage.getItem(VAULT) ? parse(localStorage.getItem(VAULT), recipient) : null; }
+catch (e) { say("the stored vault did not read: " + e.message, "bad"); }
+const save = () => localStorage.setItem(VAULT, serialize(vault));
+
+// ---- one value on screen at a time, and never for long ----
+let shown = null;   // { li, el, timer }
+function hide() {
+  if (!shown) return;
+  clearTimeout(shown.timer); shown.el.remove(); shown = null;
+}
+addEventListener("pagehide", hide);
+document.addEventListener("visibilitychange", () => { if (document.hidden) hide(); });
+
+function render() {
+  const caps = capabilities();
+  if (!caps.secure || !caps.webauthn) {
+    $("setup").hidden = false; $("main").hidden = true;
+    $("setup-why").textContent = "This browser cannot hold a passkey here (no secure context, or no WebAuthn). Open this page on your phone.";
+    return;
+  }
+  if (!recipient) {
+    $("setup").hidden = false; $("main").hidden = true;
+    $("enroll").hidden = !!caps.credId; $("bind").hidden = !caps.credId;
+    $("setup-why").textContent = caps.credId
+      ? "A passkey for this place exists on this device. Make the gesture once to learn the vault's public half; the identity itself is never kept."
+      : "No passkey for this place on this device yet. Minting one asks for prf, which is what lets it derive keys.";
+    return;
+  }
+  $("setup").hidden = true; $("main").hidden = false;
+  $("recipient").textContent = recipient;
+  const ul = $("list"); ul.innerHTML = "";
+  if (!vault.entries.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "nothing sealed yet."; ul.appendChild(li); }
+  for (const e of vault.entries) {
+    const li = document.createElement("li");
+    const n = document.createElement("div"); n.className = "name"; n.textContent = e.name; li.appendChild(n);
+    const m = document.createElement("div"); m.className = "meta";
+    m.textContent = `${e.note ? e.note + " · " : ""}${e.bytes} bytes · sealed ${new Date(e.at).toLocaleString()}`; li.appendChild(m);
+    const r = document.createElement("button"); r.textContent = "reveal"; r.onclick = () => reveal(e, li); li.appendChild(r);
+    const x = document.createElement("button"); x.textContent = "remove"; x.className = "muted"; x.onclick = () => drop(e); li.appendChild(x);
+    ul.appendChild(li);
+  }
+}
+
+async function reveal(entry, li) {
+  hide();
+  let identity;
+  try { ({ identity } = await derive(PURPOSE)); } catch (e) { say("the gesture did not complete: " + e.message, "bad"); return; }
+  let value;
+  try { value = await open(identity, entry); } catch (e) { say("this passkey does not open " + entry.name + ": " + e.message, "bad"); return; }
+  finally { identity = null; }
+  const box = document.createElement("div"); box.className = "shown";
+  const code = document.createElement("code"); code.textContent = value; box.appendChild(code);
+  const row = document.createElement("div");
+  const c = document.createElement("button"); c.textContent = "copy";
+  c.onclick = async () => { await navigator.clipboard.writeText(value); say("copied " + entry.name + ". Your clipboard holds it until you copy something else.", "ok"); };
+  const h = document.createElement("button"); h.textContent = "hide"; h.onclick = hide;
+  row.append(c, h); box.appendChild(row); li.appendChild(box);
+  shown = { li, el: box, timer: setTimeout(hide, SHOW_MS) };
+  value = null;   // the closure on copy still holds it until hide() drops the box
+  say("showing " + entry.name + " for up to a minute.", "ok");
+}
+
+function drop(entry) {
+  if (!confirm(`Remove ${entry.name} from this phone's vault? An exported copy elsewhere still has it.`)) return;
+  hide(); vault = remove(vault, entry.name); save(); render(); say("removed " + entry.name + ".");
+}
+
+$("enroll").onclick = async () => {
+  try {
+    const r = await enroll();
+    if (!r.enabled) { say("this passkey came back without prf, so it cannot hold the vault.", "bad"); return; }
+    say("passkey minted. Now make the gesture once to set up the vault.", "ok"); render();
+  } catch (e) { say("enroll did not complete: " + e.message, "bad"); }
+};
+
+$("bind").onclick = async () => {
+  try {
+    const d = await derive(PURPOSE);
+    recipient = d.recipient; localStorage.setItem(RCPT, recipient);
+    vault = vault && vault.recipient === recipient ? vault : empty(recipient); save();
+    say("the vault is set up. Its public half is remembered; the identity is not.", "ok"); render();
+  } catch (e) { say("the gesture did not complete: " + e.message, "bad"); }
+};
+
+$("add").onclick = async () => {
+  const name = $("name").value.trim(), value = $("value").value, note = $("note").value.trim();
+  try {
+    const replacing = vault.entries.some((e) => e.name === name);
+    vault = await put(vault, name, value, note); save();
+    $("value").value = ""; $("name").value = ""; $("note").value = "";
+    render(); say((replacing ? "replaced " : "sealed ") + name + ". The value is gone from this page.", "ok");
+  } catch (e) { say(e.message, "bad"); }
+};
+
+$("export").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([serialize(vault)], { type: "application/json" }));
+  a.download = "vault.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  say(`exported ${vault.entries.length} sealed value(s).`, "ok");
+};
+
+$("import").onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  try { vault = merge(vault, parse(await f.text(), recipient)); save(); render(); say(`merged ${f.name}.`, "ok"); }
+  catch (e) { say(e.message, "bad"); }
+  ev.target.value = "";
+};
+
+render();
+</script>
+</body>
+</html>

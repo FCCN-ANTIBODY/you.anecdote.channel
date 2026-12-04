@@ -18,6 +18,11 @@ wants:
     lifecycle: durable
     disposition: private
 
+  - label: vault
+    holds: "an exported vault.json -- named values sealed to the operator's passkey at purpose vault; ciphertext, but its names and notes are plaintext"
+    lifecycle: durable
+    disposition: private
+
   - label: channels
     holds: "the index of channels this control point answers for"
     lifecycle: durable
