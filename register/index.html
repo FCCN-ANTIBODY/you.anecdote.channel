@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<!-- register/ — THE REGISTRATION WIZARD. A You user asks the operator to acknowledge them: they pick ONE of
+     their passkeys made on this device, it signs a registration statement (this domain, their moniker,
+     their recipient, the time), and the page shows the whole thing as one QR still for the operator's
+     camera (staff/). Nothing is sent anywhere. The fingerprint is shown too, to read aloud and compare.
+     The rules are staff/staff.mjs. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — register</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1.1rem 1rem 3rem; font: 17px/1.5 system-ui, sans-serif; max-width: 30rem; margin-inline: auto; }
+  h1 { font-size: 1.4rem; margin: .2rem 0 .3rem; } b.domain { font-weight: 650; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  input { font: inherit; padding: .55rem .6rem; width: 100%; box-sizing: border-box; border-radius: .5rem; }
+  button { font: inherit; padding: .65rem 1rem; border-radius: .7rem; cursor: pointer; width: 100%; margin-top: .5rem; text-align: left; }
+  button .meta { display: block; font-size: .8em; opacity: .7; }
+  canvas.still { image-rendering: pixelated; width: 100%; max-width: 26rem; display: block; margin: .8rem auto; border-radius: .4rem; }
+  .print { font: 600 1.3rem ui-monospace, Menlo, monospace; text-align: center; letter-spacing: .05em; }
+  [hidden] { display: none !important; }
+</style>
+<body>
+<h1>Register with <b class="domain" id="host"></b></h1>
+<div id="start">
+  <p class="muted">Ask the people who run this site to acknowledge one of your passkeys. They'll list it publicly with the name you give here.</p>
+  <label>Your name on their list <span class="muted">(letters, digits, . _ -)</span><input id="moniker" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <p style="margin-bottom:0">Pick the passkey to register:</p>
+  <div id="list"></div>
+  <p class="muted" id="none" hidden>No passkeys made on this device yet. <a href="../account/">Make one</a>, then come back.</p>
+</div>
+<div id="done" hidden>
+  <p class="ok">Signed with “<span id="which"></span>”.</p>
+  <p>Show this to the person registering you:</p>
+  <canvas id="still" class="still"></canvas>
+  <p class="muted" style="text-align:center;margin-bottom:.2rem">Your passkey's fingerprint, to compare out loud:</p>
+  <p class="print" id="print"></p>
+</div>
+<p id="status" class="muted"></p>
+
+<script type="module">
+import { capabilities, accounts, derive, unb64u } from "../bottle/you-key.mjs";
+import { registrationChallenge, encodeBundle, fingerprint, shortPrint } from "../staff/staff.mjs";
+import { drawStill } from "../team/still.mjs";
+const $ = (id) => document.getElementById(id);
+const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; };
+$("host").textContent = location.hostname;
+const caps = capabilities(), mine = accounts().filter((a) => a.spki);
+if (!caps.secure || !caps.webauthn) { $("start").hidden = true; say("This browser can't use a passkey here.", "bad"); }
+if (!mine.length) $("none").hidden = false;
+for (const a of [...mine].reverse()) {
+  const b = document.createElement("button");
+  b.append(a.label, Object.assign(document.createElement("span"), { className: "meta", textContent: "made " + new Date(a.at).toLocaleDateString() }));
+  b.onclick = () => sign(a); $("list").appendChild(b);
+}
+
+async function sign(a) {
+  const moniker = $("moniker").value.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(moniker)) { say("Give a name first: letters, digits, dot, dash or underscore.", "bad"); $("moniker").focus(); return; }
+  try {
+    const at = new Date().toISOString();
+    // Two taps: the statement names this passkey's own recipient, so the first learns it and the second signs.
+    const first = await derive("age", null, { credId: a.credId });
+    const challenge = await registrationChallenge({ rpId: location.hostname, moniker, recipient: first.recipient, at });
+    say("one more tap to sign…");
+    const d = await derive("age", unb64u(challenge), { credId: a.credId });
+    drawStill($("still"), encodeBundle({ moniker, recipient: d.recipient, credId: a.credId, spki: a.spki, alg: a.alg, at, proof: d.assertion }), { ecLevel: "L", module: 4 });
+    $("which").textContent = a.label; $("print").textContent = shortPrint(await fingerprint(a.spki));
+    $("start").hidden = true; $("done").hidden = false; say("");
+  } catch (e) { say("That didn't finish: " + e.message, "bad"); }
+}
+</script>
+</body>
+</html>

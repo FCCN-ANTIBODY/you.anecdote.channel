@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<!-- staff/ — THE OPERATOR'S SIDE OF THE REGISTRY. Read a registration still by camera, check its proof,
+     show the fingerprint to compare out loud, and acknowledge it with a role. The list is kept on this
+     phone ("you.staff") and exported as staff.json, which the node publishes at
+     /.well-known/you/staff.json -- where anyone can re-verify every entry (staff.mjs verifyRegistry, or
+     `node bin/staff verify`). -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — staff</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1rem 1rem 3rem; font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin-inline: auto; }
+  h1 { font-size: 1.5rem; margin: .2rem 0; } h2 { font-size: 1.05rem; margin: 1.5rem 0 .4rem; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  button { font: inherit; padding: .6rem 1.1rem; margin: .3rem .3rem .3rem 0; border-radius: .6rem; cursor: pointer; } button.primary { font-weight: 600; }
+  video { width: 100%; max-height: 50vh; background: #000; border-radius: .7rem; display: block; margin: .5rem 0; }
+  .card { border: 1px solid rgba(127,127,127,.3); border-radius: .8rem; padding: .8rem 1rem; margin-top: .6rem; }
+  .print { font: 600 1.25rem ui-monospace, Menlo, monospace; letter-spacing: .05em; }
+  ul { list-style: none; padding: 0; } li { padding: .6rem 0; border-bottom: 1px solid rgba(127,127,127,.25); }
+  li .meta { font-size: .85em; opacity: .7; } code { font-family: ui-monospace, Menlo, monospace; font-size: .85em; }
+  [hidden] { display: none !important; }
+</style>
+<body>
+<h1>staff</h1>
+<p class="muted">People acknowledged on <b id="domain"></b>. They register from their phone; you read it here.</p>
+<button id="scan" class="primary">read a registration</button>
+<video id="v" playsinline muted hidden></video>
+<div id="pending" class="card" hidden>
+  <div><b id="p-name"></b> <span class="ok">· proof checks</span></div>
+  <div class="muted">Ask them to read their fingerprint. It should be:</div>
+  <div class="print" id="p-print"></div>
+  <button id="ack" class="primary">acknowledge for edits</button> <button id="skip">not now</button>
+</div>
+<p id="status" class="muted"></p>
+
+<h2>Acknowledged</h2>
+<ul id="list"></ul>
+<button id="export">export staff.json</button> <button id="check">re-verify every entry</button>
+<label class="muted" style="display:block;margin-top:.4rem">import <input id="import" type="file" accept=".json,application/json"></label>
+<p class="muted">Publish the export at <code>/.well-known/you/staff.json</code> on the node.</p>
+
+<script type="module">
+import { parseBundle, checkRegistration, empty, acknowledge, withdraw, parseRegistry, verifyRegistry, shortPrint } from "./staff.mjs";
+import { apexOf } from "../frame/frame.mjs";
+import { scan } from "../team/still.mjs";
+const $ = (id) => document.getElementById(id);
+const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; };
+const ctx = { rpId: location.hostname, youOrigin: location.origin }, KEY = "you.staff";
+$("domain").textContent = apexOf(location.hostname);
+let reg; try { reg = localStorage.getItem(KEY) ? parseRegistry(localStorage.getItem(KEY)) : empty(apexOf(location.hostname)); } catch (e) { reg = empty(apexOf(location.hostname)); say(e.message, "bad"); }
+const save = () => localStorage.setItem(KEY, JSON.stringify(reg, null, 2));
+let stop = null, checked = null;
+
+function render() {
+  const ul = $("list"); ul.innerHTML = "";
+  if (!reg.staff.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "nobody yet."; ul.appendChild(li); }
+  for (const s of reg.staff) {
+    const li = document.createElement("li");
+    const x = Object.assign(document.createElement("button"), { textContent: "withdraw" });
+    x.onclick = () => { if (confirm(`Withdraw ${s.moniker}? They keep their passkey; it stops being on your public list.`)) { reg = withdraw(reg, s.fingerprint); save(); render(); } };
+    li.append(Object.assign(document.createElement("b"), { textContent: s.moniker }), " ",
+      Object.assign(document.createElement("span"), { className: "meta", textContent: `${s.roles.join(", ")} · ${shortPrint(s.fingerprint)} · since ${new Date(s.acknowledgedAt).toLocaleDateString()}` }), " ", x);
+    ul.appendChild(li);
+  }
+}
+
+$("scan").onclick = async () => {
+  if (stop) return;
+  try {
+    stop = await scan($("v"), async (text) => {
+      let b; try { b = parseBundle(text); } catch { return; }
+      stop(); stop = null;
+      try { checked = await checkRegistration(b, ctx); } catch (e) { say("That registration doesn't check: " + e.message, "bad"); return; }
+      $("p-name").textContent = checked.moniker; $("p-print").textContent = shortPrint(checked.fingerprint);
+      $("pending").hidden = false; say("");
+    });
+    say("looking for their registration…");
+  } catch (e) { say("camera: " + e.message, "bad"); }
+};
+$("ack").onclick = () => {
+  try { reg = acknowledge(reg, checked); save(); render(); say(`${checked.moniker} acknowledged. Export and publish to make it public.`, "ok"); }
+  catch (e) { say(e.message, "bad"); }
+  checked = null; $("pending").hidden = true;
+};
+$("skip").onclick = () => { checked = null; $("pending").hidden = true; say(""); };
+$("export").onclick = () => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(reg, null, 2) + "\n"], { type: "application/json" }));
+  a.download = "staff.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("check").onclick = async () => {
+  const r = await verifyRegistry(reg, ctx), bad = r.filter((x) => !x.ok);
+  say(bad.length ? bad.map((x) => `${x.moniker}: ${x.error}`).join("; ") : `all ${r.length} entr${r.length === 1 ? "y" : "ies"} verify.`, bad.length ? "bad" : "ok");
+};
+$("import").onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  try { const other = parseRegistry(await f.text()); const r = await verifyRegistry(other, ctx);
+        const good = other.staff.filter((s, i) => r[i].ok && !reg.staff.some((x) => x.fingerprint === s.fingerprint));
+        reg = { ...reg, staff: [...reg.staff, ...good].sort((a, b) => a.moniker.localeCompare(b.moniker)) }; save(); render();
+        say(`imported ${good.length}; ${r.filter((x) => !x.ok).length} did not verify and were left out.`, "ok"); }
+  catch (e) { say(e.message, "bad"); }
+  ev.target.value = "";
+};
+render();
+</script>
+</body>
+</html>

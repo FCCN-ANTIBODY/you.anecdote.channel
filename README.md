@@ -47,6 +47,9 @@ visit and stored nowhere. That is `git-enough/held-token.mjs`'s crown with a ret
     recipients.txt   THE ARRANGEMENT: <moniker>  <age1…> per line; who may open a sealed bottle
     bottle/you-key.mjs  the reader's age identity from the passkey (prf, salt = this origin), never stored;
                      a labelled at-rest fallback where prf is absent
+    register/        the registration wizard: pick one of your passkeys, it signs, one QR still to the operator
+    staff/           the staff registry: index.html (read, check, acknowledge, export), staff.mjs (the rules);
+                     published at /.well-known/you/staff.json, re-verifiable by anyone (bin/staff verify)
     account/         your passkeys here: each one a device account, as many as you like, named for yourself
     frame/           the gesture, embeddable by pages on this domain: index.html (the iframe), frame.mjs (the
                      same-domain rule, the ops), embed.mjs (the page's half), verify.mjs (the site checks a proof)

@@ -71,9 +71,10 @@ export async function enroll(label = "") {
 // The gesture: assert with prf evaluated at this origin's salt → an age identity, in memory only.
 // `challenge` is optional: the frame passes the site's, so the same gesture also yields a signed
 // proof (`assertion`) the site checks against the account's public key (frame/verify.mjs).
-// `pick: true` names no credential, so the person picks which account from their passkey list.
-export async function derive(purpose = "age", challenge = null, { pick = false } = {}) {
-  const credId = pick ? null : localStorage.getItem(CRED);
+// `pick: true` names no credential, so the person picks which account from their passkey list;
+// `credId` names exactly one (the register wizard, after the person chose it from this device's list).
+export async function derive(purpose = "age", challenge = null, { pick = false, credId: only = null } = {}) {
+  const credId = only || (pick ? null : localStorage.getItem(CRED));
   const a = await navigator.credentials.get({ publicKey: {
     challenge: challenge || rnd(32), rpId: location.hostname, userVerification: "required",
     allowCredentials: credId ? [{ type: "public-key", id: unb64u(credId) }] : [],
