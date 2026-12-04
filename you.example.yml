@@ -29,6 +29,13 @@ engine: "https://you.anecdote.channel"
 # an empty branch of any age publishes the same bytes as any other empty branch.
 branch: you                             # the wing this engine packages, addressable in isolation
 
+# Pages allowed to iframe /frame/ and ask for the gesture. Origins only, https only. Each gets its own
+# derived identity (purpose "frame:<host>"). Also send, for /frame/*:
+#   Content-Security-Policy: frame-ancestors <these origins>
+# so a page off this list cannot even display the frame. Empty = nobody may embed it.
+embedders:
+#  - https://discoverywritten.com
+
 # A secure-context origin for PROBING only — does `prf` answer on this phone? Never
 # mint a credential here that anyone is meant to keep: it binds to the wrong RP ID.
 probe_origin: ""                        # optional: somewhere to test `prf` without minting a real credential

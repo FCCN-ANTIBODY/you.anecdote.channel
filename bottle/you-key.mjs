@@ -29,6 +29,8 @@ const FALLBACK = "you.fallbackIdentity";  // only ever set by mintFallback
 const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
+export { b64u, unb64u };
+
 export function capabilities() {
   return { secure: !!window.isSecureContext, webauthn: typeof PublicKeyCredential !== "undefined", credId: localStorage.getItem(CRED), fallback: !!localStorage.getItem(FALLBACK) };
 }
@@ -45,22 +47,34 @@ export async function enroll() {
     extensions: { prf: {} },
   }});
   const enabled = !!c.getClientExtensionResults().prf?.enabled;
-  if (enabled) localStorage.setItem(CRED, b64u(c.rawId));
-  return { enabled, credId: b64u(c.rawId) };
+  // The credential's public key (SPKI) and algorithm: public, kept so a signature this passkey makes
+  // later -- the frame's presence statement -- can be checked by anyone holding the team record.
+  const spki = c.response.getPublicKey ? c.response.getPublicKey() : null;
+  const alg = c.response.getPublicKeyAlgorithm ? c.response.getPublicKeyAlgorithm() : null;
+  if (enabled) {
+    localStorage.setItem(CRED, b64u(c.rawId));
+    if (spki) localStorage.setItem(CRED + ".spki", b64u(spki));
+    if (alg != null) localStorage.setItem(CRED + ".alg", String(alg));
+  }
+  return { enabled, credId: b64u(c.rawId), spki: spki ? b64u(spki) : null, alg };
 }
 
 // The gesture: assert with prf evaluated at this origin's salt → an age identity, in memory only.
-export async function derive(purpose = "age") {
+// `challenge` is optional: the frame passes the parent's, so the same gesture also yields a signed
+// presence statement (`assertion`) the parent can check against the credential's public key.
+export async function derive(purpose = "age", challenge = null) {
   const credId = localStorage.getItem(CRED);
   const a = await navigator.credentials.get({ publicKey: {
-    challenge: rnd(32), rpId: location.hostname, userVerification: "required",
+    challenge: challenge || rnd(32), rpId: location.hostname, userVerification: "required",
     allowCredentials: credId ? [{ type: "public-key", id: unb64u(credId) }] : [],
     extensions: { prf: { eval: { first: SALT(purpose) } } },
   }});
   const r = a.getClientExtensionResults().prf;
   if (!r || !r.results || !r.results.first) throw new Error("the authenticator returned no prf result for this credential");
   const identity = encodeIdentity(new Uint8Array(r.results.first));
-  return { identity, recipient: await recipientOf(identity), source: "prf" };
+  const res = a.response;
+  const assertion = { credId: b64u(a.rawId), clientDataJSON: b64u(res.clientDataJSON), authenticatorData: b64u(res.authenticatorData), signature: b64u(res.signature) };
+  return { identity, recipient: await recipientOf(identity), source: "prf", assertion };
 }
 
 export async function mintFallback() {

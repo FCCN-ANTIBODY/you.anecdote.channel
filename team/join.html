@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<!-- team/join.html — THE OTHER DEVICE'S SIDE. Opened from an invite QR. Mints a passkey here, top-level
+     (Safari never allows minting inside a frame), derives the reader's age recipient from it, and shows
+     ONE still back for the inviter's camera. Nothing is sent anywhere: the still is the whole reply. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — join</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1.2rem 1rem 3rem; font: 17px/1.5 system-ui, sans-serif; max-width: 30rem; margin-inline: auto; }
+  h1 { font-size: 1.5rem; margin: .2rem 0 .6rem; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  button { font: inherit; font-weight: 600; padding: .7rem 1.2rem; border-radius: .7rem; cursor: pointer; width: 100%; margin-top: .6rem; }
+  input { font: inherit; padding: .55rem .6rem; width: 100%; box-sizing: border-box; border-radius: .5rem; }
+  canvas.still { image-rendering: pixelated; width: 100%; max-width: 24rem; display: block; margin: .8rem auto; border-radius: .4rem; }
+</style>
+<body>
+<h1>Join</h1>
+<div id="start">
+  <p>You were invited to make a passkey for <b id="host"></b>. It stays on this device. Nothing leaves it except a code you show back.</p>
+  <label>Your name for the list <span class="muted">(letters, digits, . _ -)</span><input id="moniker" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></label>
+  <button id="go">make my passkey</button>
+</div>
+<div id="reply" hidden>
+  <p class="ok">Your passkey is made.</p>
+  <p>Show this to the person who invited you, so their phone can read it:</p>
+  <canvas id="still" class="still"></canvas>
+  <p class="muted">You can close this page after they've read it.</p>
+</div>
+<p id="status" class="muted"></p>
+
+<script type="module">
+import { capabilities, enroll, derive } from "../bottle/you-key.mjs";
+import { codeFromHash, joinPayload } from "./team.mjs";
+import { drawStill } from "./still.mjs";
+const $ = (id) => document.getElementById(id);
+const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; };
+$("host").textContent = location.hostname;
+const code = codeFromHash(location.hash);
+const caps = capabilities();
+if (!code) { $("start").hidden = true; say("This page needs the invite QR. Ask the person inviting you to show it again.", "bad"); }
+else if (!caps.secure || !caps.webauthn) { $("start").hidden = true; say("This browser can't make a passkey here. Open the invite on a current phone browser.", "bad"); }
+
+$("go").onclick = async () => {
+  const moniker = $("moniker").value.trim();
+  if (moniker && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(moniker)) { say("Use letters, digits, dot, dash or underscore.", "bad"); return; }
+  $("go").disabled = true;
+  try {
+    const e = await enroll();
+    if (!e.enabled) { say("This device made a passkey without the capability this needs (prf). Try Safari or Chrome on a current phone.", "bad"); $("go").disabled = false; return; }
+    say("one more tap to confirm…");
+    const d = await derive("age");
+    drawStill($("still"), joinPayload({ code, recipient: d.recipient, credId: e.credId, spki: e.spki, alg: e.alg, moniker }), { ecLevel: "L" });
+    $("start").hidden = true; $("reply").hidden = false; say("");
+  } catch (err) { say("That didn't finish: " + err.message, "bad"); $("go").disabled = false; }
+};
+</script>
+</body>
+</html>

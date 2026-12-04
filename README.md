@@ -47,6 +47,10 @@ visit and stored nowhere. That is `git-enough/held-token.mjs`'s crown with a ret
     recipients.txt   THE ARRANGEMENT: <moniker>  <age1…> per line; who may open a sealed bottle
     bottle/you-key.mjs  the reader's age identity from the passkey (prf, salt = this origin), never stored;
                      a labelled at-rest fallback where prf is absent
+    frame/           the gesture, embeddable: index.html (the iframe), frame.mjs (who may embed, what each
+                     parent gets), embed.mjs (the parent's half, to copy into the embedding page)
+    team/            the passkeys this phone helped spawn: index.html (invite QR, read the reply by camera),
+                     join.html (the other device: mint top-level, show one still back), team.mjs (the rules)
     vault/           the backstage vault: index.html (add, reveal one at a time, export/import) over vault.mjs
                      (named values sealed to the passkey's identity at purpose "vault"; ciphertext only)
     bin/control      (re)make refs/heads/control: one orphan commit, force-pushed, the payload

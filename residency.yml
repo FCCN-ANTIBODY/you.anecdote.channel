@@ -18,6 +18,16 @@ wants:
     lifecycle: durable
     disposition: private
 
+  - label: team
+    holds: "an exported team.json -- the people whose passkeys this control point helped mint: moniker, age recipient, credential id and public key, the invite each answered. Public halves only"
+    lifecycle: durable
+    disposition: private
+
+  - label: embedders
+    holds: "the origins allowed to iframe the gesture (you.yml embedders:), and the matching frame-ancestors header the node sends for /frame/*"
+    lifecycle: durable
+    disposition: on-request
+
   - label: vault
     holds: "an exported vault.json -- named values sealed to the operator's passkey at purpose vault; ciphertext, but its names and notes are plaintext"
     lifecycle: durable
