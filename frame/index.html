@@ -1,112 +1,119 @@
 <!doctype html>
 <html lang="en">
-<!-- frame/ — THE GESTURE, EMBEDDED. Another page iframes this to ask for the passkey without leaving itself.
+<!-- frame/ — THE GESTURE, EMBEDDED. A page on this domain iframes it to ask for a passkey without leaving
+     itself: the helm's services, present on a page on demand.
 
-     The tap happens HERE, on this frame's own button: a browser only lets the frame that calls WebAuthn
-     do so on a user activation inside that frame. Safari allows the gesture (get) in a cross-origin
-     iframe but never minting (create), so enrolling is always top-level at this origin -- this frame
-     links there and never tries.
+     The ask names the domain in plain words, because that is what the passkey is for and what the
+     system prompt will show: "a passkey for you.<apex>". The person either uses one of theirs (the
+     platform picker lists every account they made here) or makes a new one -- as many as they like.
 
-     STORAGE IS PARTITIONED. Embedded under another site, this frame does not see the localStorage the
-     top-level `you` page wrote, so it does not know a credential id. It asks for any passkey of this RP
-     ID instead (they are all discoverable: residentKey is required at enroll), and the platform picker
-     does the rest.
+     The tap happens HERE, on this frame's own button: WebAuthn needs user activation in the frame that
+     calls it. A NEW passkey is always made top-level, in a small window at this origin
+     (account/#for-frame), which hands the public record back: Safari refuses to make one inside a frame,
+     and one path everywhere is easier to trust than two.
 
-     The rules -- who may embed, what each parent gets -- are frame.mjs. The parent side is embed.mjs. -->
+     Who may embed, and what a page gets, are frame.mjs; the page's side is embed.mjs; checking the proof
+     is verify.mjs. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>you — gesture</title>
+<title>you — passkey</title>
 <style>
   :root { color-scheme: light dark; }
   html, body { margin: 0; background: transparent; }
-  body { font: 15px/1.45 system-ui, sans-serif; padding: .6rem .7rem; }
-  button { font: inherit; padding: .5rem .9rem; border-radius: .5rem; cursor: pointer; margin: .2rem .3rem .2rem 0; }
+  body { font: 15px/1.45 system-ui, sans-serif; padding: .7rem .8rem; }
+  .card { border: 1px solid rgba(127,127,127,.35); border-radius: .8rem; padding: .7rem .9rem; }
+  button { font: inherit; padding: .55rem 1rem; border-radius: .6rem; cursor: pointer; margin: .45rem .35rem 0 0; }
+  button.primary { font-weight: 600; }
+  input { font: inherit; padding: .4rem .5rem; border-radius: .4rem; width: 12rem; max-width: 100%; }
   .muted { opacity: .7; } .bad { color: #b42318; } .ok { color: #1a7f37; }
-  #ask[hidden], #idle[hidden] { display: none; }
-  code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
+  [hidden] { display: none !important; }
+  b.domain { font-weight: 650; }
 </style>
 <body>
-<div id="idle" class="muted">you · waiting for a request</div>
-<div id="ask" hidden>
+<div id="idle" class="muted"></div>
+<div id="ask" class="card" hidden>
   <div id="what"></div>
-  <button id="go">confirm with your passkey</button>
-  <button id="no" class="muted">cancel</button>
+  <div>
+    <button id="use" class="primary">use my passkey</button>
+    <button id="new">make a new one</button>
+    <button id="no" class="muted">cancel</button>
+  </div>
 </div>
 <div id="status" class="muted"></div>
 
 <script type="module">
-import { derive, unb64u } from "../bottle/you-key.mjs";
+import { derive, accounts, unb64u } from "../bottle/you-key.mjs";
 import { decrypt } from "../anecdote.channel/composer/age-seal.mjs";
-import { PROTOCOL, parseEmbedders, isAllowed, purposeFor, checkRequest } from "./frame.mjs";
+import { PROTOCOL, mayEmbed, checkRequest } from "./frame.mjs";
 
 const $ = (id) => document.getElementById(id);
-const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; };
+const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; fit(); };
+const me = location.hostname;
 const embedded = window.parent !== window;
 const parentOrigin = (location.ancestorOrigins && location.ancestorOrigins[0]) || (document.referrer ? new URL(document.referrer).origin : null);
+const fit = () => { if (embedded && parentOrigin && mayEmbed(parentOrigin, me)) window.parent.postMessage({ protocol: PROTOCOL, op: "size", height: document.documentElement.scrollHeight }, parentOrigin); };
+const domain = (s) => Object.assign(document.createElement("b"), { className: "domain", textContent: s });
 
-let embedders = [];
-try { embedders = parseEmbedders(await (await fetch("../you.yml", { cache: "no-store" })).text()); } catch {}
-
-if (!embedded) {
-  $("idle").textContent = "This page is meant to be embedded by another page. Open the control point itself instead.";
-} else if (!parentOrigin || !isAllowed(parentOrigin, embedders)) {
-  $("idle").innerHTML = "";
-  $("idle").append("you · this page is not on the list of sites allowed to ask for the gesture: ", Object.assign(document.createElement("code"), { textContent: parentOrigin || "(unknown)" }));
-  $("idle").className = "bad";
-}
+if (!embedded) $("idle").textContent = "This is the passkey frame. Pages on " + me.replace(/^[^.]+\./, "") + " embed it; to manage your passkeys, open " + location.origin + "/account/.";
+else if (!parentOrigin || !mayEmbed(parentOrigin, me)) { $("idle").className = "bad"; $("idle").textContent = "Only pages on this domain can ask for a passkey here."; }
 
 const reply = (to, id, body) => window.parent.postMessage({ protocol: PROTOCOL, id, ...body }, to);
 let pending = null;   // { origin, msg }
 
-const fit = () => window.parent.postMessage({ protocol: PROTOCOL, op: "size", height: document.documentElement.scrollHeight }, parentOrigin || "*");
+function ask(origin, msg) {
+  const w = $("what"); w.innerHTML = "";
+  const site = new URL(origin).hostname;
+  w.append(domain(site), msg.op === "open" ? " wants to open something sealed to you. Confirm with your passkey for " : " wants you to confirm with your passkey for ", domain(me), ".");
+  if (msg.reason) w.append(Object.assign(document.createElement("div"), { className: "muted", textContent: String(msg.reason).slice(0, 140) }));
+  $("idle").hidden = true; $("ask").hidden = false; say("");
+}
+function settle(text, cls) { pending = null; $("ask").hidden = true; $("idle").hidden = false; say(text, cls); }
 
 window.addEventListener("message", (ev) => {
-  if (ev.source !== window.parent) return;
-  if (!isAllowed(ev.origin, embedders)) return;            // the second lock: never answer a site off the list
+  if (ev.source !== window.parent || !mayEmbed(ev.origin, me)) return;   // the second lock
   const err = checkRequest(ev.data);
   if (err) { if (ev.data && ev.data.id) reply(ev.origin, ev.data.id, { ok: false, error: err }); return; }
   const msg = ev.data;
-  if (msg.op === "hello") { reply(ev.origin, msg.id, { ok: true, rpId: location.hostname, purpose: purposeFor(ev.origin) }); return; }
+  if (msg.op === "hello") { reply(ev.origin, msg.id, { ok: true, rpId: me, youOrigin: location.origin }); return; }
   if (pending) reply(pending.origin, pending.msg.id, { ok: false, error: "superseded by a newer request" });
-  pending = { origin: ev.origin, msg };
-  $("what").textContent = (msg.op === "open" ? "Open a sealed item for " : "Confirm it's you for ") + new URL(ev.origin).host + (msg.reason ? " — " + String(msg.reason).slice(0, 120) : "");
-  $("idle").hidden = true; $("ask").hidden = false; say(""); fit();
+  pending = { origin: ev.origin, msg }; ask(ev.origin, msg);
 });
 
-$("no").onclick = () => {
-  if (!pending) return;
-  reply(pending.origin, pending.msg.id, { ok: false, error: "cancelled" });
-  pending = null; $("ask").hidden = true; $("idle").hidden = false; say("cancelled."); fit();
+$("no").onclick = () => { if (!pending) return; reply(pending.origin, pending.msg.id, { ok: false, error: "cancelled" }); settle("cancelled."); };
+$("new").onclick = () => {
+  const w = window.open(location.origin + "/account/#for-frame", "you-new-passkey", "popup,width=420,height=600");
+  if (!w) { say("This browser blocked the window that makes passkeys. Open " + location.origin + "/account/ and make one there.", "bad"); return; }
+  say("Make your passkey in the window that opened, then come back here.");
 };
 
-$("go").onclick = async () => {
+window.addEventListener("message", (ev) => {
+  if (ev.origin !== location.origin || !ev.data || ev.data.protocol !== PROTOCOL || ev.data.op !== "account-made") return;
+  say("“" + (ev.data.account && ev.data.account.label || "Your passkey") + "” is made. Now tap “use my passkey” and pick it.", "ok");
+});
+
+$("use").onclick = async () => {
   if (!pending) return;
   const { origin, msg } = pending;
   let d;
+  try { d = await derive("age", msg.op === "prove" ? unb64u(msg.challenge) : null, { pick: true }); }
+  catch (e) { say("No passkey answered. If you don't have one for " + me + " yet, tap “make a new one”.", "bad"); return; }
+  const known = accounts().find((a) => a.credId === d.assertion.credId);
+  const account = { credId: d.assertion.credId, spki: known ? known.spki : null, alg: known ? known.alg : null, label: known ? known.label : null };
   try {
-    d = await derive(purposeFor(origin), msg.op === "gesture" ? unb64u(msg.challenge) : null);
-  } catch (e) {
-    say("the passkey did not answer: " + e.message + ". No passkey here yet? Enroll at " + location.origin + "/ first.", "bad"); fit();
-    reply(origin, msg.id, { ok: false, error: "gesture failed: " + e.message }); return;
-  }
-  try {
-    if (msg.op === "gesture") {
-      reply(origin, msg.id, { ok: true, recipient: d.recipient, assertion: d.assertion });
+    if (msg.op === "prove") {
+      const { credId, ...proof } = d.assertion;
+      reply(origin, msg.id, { ok: true, account, recipient: d.recipient, proof: { credId, ...proof } });
     } else {
-      const bytes = Uint8Array.from(atob(msg.sealed), (c) => c.charCodeAt(0));
-      const plain = await decrypt(d.identity, bytes);
+      const plain = await decrypt(d.identity, Uint8Array.from(atob(msg.sealed), (c) => c.charCodeAt(0)));
       let s = ""; for (const b of plain) s += String.fromCharCode(b);
-      reply(origin, msg.id, { ok: true, recipient: d.recipient, plaintext: btoa(s) });
+      reply(origin, msg.id, { ok: true, account, plaintext: btoa(s) });
     }
-    say("done.", "ok");
-  } catch (e) {
-    reply(origin, msg.id, { ok: false, error: "could not open: " + e.message }); say("could not open: " + e.message, "bad");
-  } finally {
-    d = null; pending = null; $("ask").hidden = true; $("idle").hidden = false; fit();
-  }
+    settle("done.", "ok");
+  } catch (e) { reply(origin, msg.id, { ok: false, error: "could not open: " + e.message }); settle("This passkey can't open it: " + e.message, "bad"); }
+  finally { d = null; }
 };
 
-if (embedded && parentOrigin && isAllowed(parentOrigin, embedders)) window.parent.postMessage({ protocol: PROTOCOL, op: "ready" }, parentOrigin);
+if (embedded && parentOrigin && mayEmbed(parentOrigin, me)) window.parent.postMessage({ protocol: PROTOCOL, op: "ready" }, parentOrigin);
 fit();
 </script>
 </body>

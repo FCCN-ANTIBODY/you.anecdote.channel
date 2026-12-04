@@ -1,42 +1,36 @@
-// frame/frame.mjs — the rules of the embeddable gesture, kept apart from the page so they can be tested.
+// frame/frame.mjs — the rules of the embedded gesture, kept apart from the page so they can be tested.
 //
-// WHO MAY EMBED. The node lists parent origins under `embedders:` in you.yml. Nothing else is answered.
-// The node should ALSO send `Content-Security-Policy: frame-ancestors <those origins>` for /frame/ so a
-// page off the list cannot even display it; this check is the second lock, on every message.
+// WHO MAY EMBED. Pages on this control point's OWN domain, and nothing else: the apex and its other
+// subdomains (the helm's services). `you.discoverywritten.com` answers discoverywritten.com and
+// *.discoverywritten.com. There is no list to keep -- the domain is the rule, and every site that runs
+// its own `you.<apex>` gets the same rule for itself. The node should also send, for /frame/*,
+//   Content-Security-Policy: frame-ancestors https://<apex> https://*.<apex>
+// so no page outside the domain can even display it; the check here is the second lock.
 //
-// WHAT A PARENT GETS. Never an identity. Each parent origin gets its OWN derived identity (the purpose is
-// "frame:<parent host>"), so a parent can neither open what is sealed to the vault or to recipients.txt
-// nor be linked to another parent by its recipient. It may ask for:
-//   hello     → { enrolled, rpId }                                    no gesture
-//   gesture   → { recipient, assertion }  a signature over ITS challenge   gesture
-//   open      → { plaintext }  an age file sealed to ITS recipient        gesture
-export const PROTOCOL = "you.frame/v1";
-export const OPS = ["hello", "gesture", "open"];
+// WHAT A PAGE GETS. A passkey here is a device account: anyone makes as many as they like, and the site
+// never learns who is behind one. The gesture yields:
+//   hello   → { rpId }                                              no gesture
+//   prove   → { account, recipient, proof }  a signature over the page's challenge   gesture
+//   open    → { account, plaintext }  an age file sealed to that account's recipient  gesture
+// `proof` is checked with frame/verify.mjs against the account's public key: that is what lets the site
+// (or the station) dispatch work on it. The identity itself never leaves the frame.
+export const PROTOCOL = "you.frame/v2";
+export const OPS = ["hello", "prove", "open"];
 
-// The `embedders:` block of you.yml: a YAML list of origins. Read by hand -- the engine has no YAML
-// parser and needs exactly this shape, so anything else is ignored rather than guessed at.
-export function parseEmbedders(yml) {
-  const out = []; let inside = false;
-  for (const line of String(yml).split("\n")) {
-    if (/^embedders:\s*(#.*)?$/.test(line)) { inside = true; continue; }
-    if (!inside) continue;
-    const m = /^\s+-\s+"?([^"\s#]+)"?\s*(#.*)?$/.exec(line);
-    if (m) { const o = originOf(m[1]); if (o) out.push(o); continue; }
-    if (/^\s*(#.*)?$/.test(line)) continue;
-    break;   // the next top-level key ends the list
-  }
-  return [...new Set(out)];
+// The domain this control point serves: its own host minus the first label. `you.discoverywritten.com`
+// → `discoverywritten.com`. A bare host (no dot), such as `localhost`, is its own apex.
+export function apexOf(host) {
+  const parts = String(host).toLowerCase().split(".");
+  return parts.length > 2 ? parts.slice(1).join(".") : parts.length === 2 && parts[1] === "localhost" ? "localhost" : parts.join(".");
 }
 
-export function originOf(s) {
-  try { const u = new URL(s); return u.protocol === "https:" || u.hostname === "localhost" ? u.origin : null; } catch { return null; }
-}
-
-export const isAllowed = (origin, embedders) => embedders.includes(origin);
-
-export function purposeFor(origin) {
-  const o = originOf(origin); if (!o) throw new Error("frame: not an origin: " + origin);
-  return "frame:" + new URL(o).host;
+// May a page at `origin` embed the control point at `youHost`? Same domain, https (or localhost).
+export function mayEmbed(origin, youHost) {
+  let u; try { u = new URL(origin); } catch { return false; }
+  const local = u.hostname === "localhost" || u.hostname.endsWith(".localhost");
+  if (u.protocol !== "https:" && !local) return false;
+  const apex = apexOf(youHost), h = u.hostname.toLowerCase();
+  return h === apex || h.endsWith("." + apex);
 }
 
 // A request is { protocol, id, op, ...args }. Returns an error string, or null when it is well formed.
@@ -45,7 +39,7 @@ export function checkRequest(msg) {
   if (msg.protocol !== PROTOCOL) return "wrong protocol";
   if (typeof msg.id !== "string" || !msg.id || msg.id.length > 64) return "missing id";
   if (!OPS.includes(msg.op)) return "unknown op: " + msg.op;
-  if (msg.op === "gesture" && !(typeof msg.challenge === "string" && /^[A-Za-z0-9_-]{22,128}$/.test(msg.challenge))) return "gesture needs a base64url challenge of 16 to 96 bytes";
+  if (msg.op === "prove" && !(typeof msg.challenge === "string" && /^[A-Za-z0-9_-]{22,128}$/.test(msg.challenge))) return "prove needs a base64url challenge of 16 to 96 bytes";
   if (msg.op === "open" && !(typeof msg.sealed === "string" && msg.sealed.length > 0 && msg.sealed.length < 1_000_000)) return "open needs a base64 age file under ~750 KB";
   return null;
 }

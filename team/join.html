@@ -48,7 +48,7 @@ $("go").onclick = async () => {
   if (moniker && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(moniker)) { say("Use letters, digits, dot, dash or underscore.", "bad"); return; }
   $("go").disabled = true;
   try {
-    const e = await enroll();
+    const e = await enroll(moniker);
     if (!e.enabled) { say("This device made a passkey without the capability this needs (prf). Try Safari or Chrome on a current phone.", "bad"); $("go").disabled = false; return; }
     say("one more tap to confirm…");
     const d = await derive("age");

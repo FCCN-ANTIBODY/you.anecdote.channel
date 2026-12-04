@@ -25,6 +25,7 @@ const SALT = (purpose = "age") => te.encode(location.hostname + "/" + purpose + 
 const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
 const CRED = "you.credId";                // the credential id, so allowCredentials can name it (public, not secret)
 const FALLBACK = "you.fallbackIdentity";  // only ever set by mintFallback
+const ACCOUNTS = "you.accounts";          // every passkey minted on this device here: [{credId, spki, alg, label, at}] (public)
 
 const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -35,12 +36,18 @@ export function capabilities() {
   return { secure: !!window.isSecureContext, webauthn: typeof PublicKeyCredential !== "undefined", credId: localStorage.getItem(CRED), fallback: !!localStorage.getItem(FALLBACK) };
 }
 
-// Mint the passkey with prf requested. Returns { enabled } -- if prf came back disabled, the credential
+// The passkeys made on this device, newest last. A person makes as many as they like; each is an account.
+export const accounts = () => { try { return JSON.parse(localStorage.getItem(ACCOUNTS) || "[]"); } catch { return []; } };
+
+// Mint a passkey with prf requested. Returns { enabled } -- if prf came back disabled, the credential
 // is useless for this and the caller should say so rather than fall through silently.
-export async function enroll() {
+// EVERY CALL IS A NEW ACCOUNT. The person names it (`label`, shown in their passkey picker); the RP name
+// is this host, so the system prompt says plainly which domain the passkey is for.
+export async function enroll(label = "") {
+  const name = String(label || "").trim().slice(0, 64) || "account " + (accounts().length + 1);
   const c = await navigator.credentials.create({ publicKey: {
-    rp: { id: location.hostname, name: "you" },
-    user: { id: rnd(16), name: "you@" + location.hostname, displayName: "you" },
+    rp: { id: location.hostname, name: location.hostname },
+    user: { id: rnd(16), name, displayName: name },
     challenge: rnd(32),
     pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
@@ -51,19 +58,22 @@ export async function enroll() {
   // later -- the frame's presence statement -- can be checked by anyone holding the team record.
   const spki = c.response.getPublicKey ? c.response.getPublicKey() : null;
   const alg = c.response.getPublicKeyAlgorithm ? c.response.getPublicKeyAlgorithm() : null;
+  const rec = { credId: b64u(c.rawId), spki: spki ? b64u(spki) : null, alg, label: name, at: new Date().toISOString() };
   if (enabled) {
-    localStorage.setItem(CRED, b64u(c.rawId));
-    if (spki) localStorage.setItem(CRED + ".spki", b64u(spki));
+    localStorage.setItem(CRED, rec.credId);
+    if (spki) localStorage.setItem(CRED + ".spki", rec.spki);
     if (alg != null) localStorage.setItem(CRED + ".alg", String(alg));
+    try { localStorage.setItem(ACCOUNTS, JSON.stringify([...accounts(), rec])); } catch {}
   }
-  return { enabled, credId: b64u(c.rawId), spki: spki ? b64u(spki) : null, alg };
+  return { enabled, ...rec };
 }
 
 // The gesture: assert with prf evaluated at this origin's salt → an age identity, in memory only.
-// `challenge` is optional: the frame passes the parent's, so the same gesture also yields a signed
-// presence statement (`assertion`) the parent can check against the credential's public key.
-export async function derive(purpose = "age", challenge = null) {
-  const credId = localStorage.getItem(CRED);
+// `challenge` is optional: the frame passes the site's, so the same gesture also yields a signed
+// proof (`assertion`) the site checks against the account's public key (frame/verify.mjs).
+// `pick: true` names no credential, so the person picks which account from their passkey list.
+export async function derive(purpose = "age", challenge = null, { pick = false } = {}) {
+  const credId = pick ? null : localStorage.getItem(CRED);
   const a = await navigator.credentials.get({ publicKey: {
     challenge: challenge || rnd(32), rpId: location.hostname, userVerification: "required",
     allowCredentials: credId ? [{ type: "public-key", id: unb64u(credId) }] : [],
@@ -73,7 +83,7 @@ export async function derive(purpose = "age", challenge = null) {
   if (!r || !r.results || !r.results.first) throw new Error("the authenticator returned no prf result for this credential");
   const identity = encodeIdentity(new Uint8Array(r.results.first));
   const res = a.response;
-  const assertion = { credId: b64u(a.rawId), clientDataJSON: b64u(res.clientDataJSON), authenticatorData: b64u(res.authenticatorData), signature: b64u(res.signature) };
+  const assertion = { credId: b64u(a.rawId), clientDataJSON: b64u(res.clientDataJSON), authenticatorData: b64u(res.authenticatorData), signature: b64u(res.signature), userHandle: res.userHandle ? b64u(res.userHandle) : null };
   return { identity, recipient: await recipientOf(identity), source: "prf", assertion };
 }
 

@@ -23,8 +23,8 @@ wants:
     lifecycle: durable
     disposition: private
 
-  - label: embedders
-    holds: "the origins allowed to iframe the gesture (you.yml embedders:), and the matching frame-ancestors header the node sends for /frame/*"
+  - label: frame-ancestors
+    holds: "the header the node sends for /frame/*: frame-ancestors https://<apex> https://*.<apex>. Pages on this domain may embed the gesture; nothing else may"
     lifecycle: durable
     disposition: on-request
 
