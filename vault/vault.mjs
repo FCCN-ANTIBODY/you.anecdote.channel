@@ -102,3 +102,14 @@ export function guess(vault, name) {
   const want = flat(name).replace("cloudflare", "");
   return (vault.entries.find((e) => flat(e.name).includes(want)) || vault.entries[0] || {}).name || null;
 }
+
+// TO A SHORTCUT: revealed values as a shortcuts:// link that runs the person's named Shortcut on this
+// phone with them as its text input, one JSON object. iOS hands it to the Shortcuts app; nothing goes
+// over the network and nothing touches the clipboard. Only a Shortcut the person made can answer it.
+export function shortcutLink(name, values) {
+  if (typeof name !== "string" || !name.trim() || name.length > 64 || /[\u0000-\u001f]/.test(name))
+    throw new Error("vault: a Shortcut name is 1–64 printable characters");
+  const names = Object.keys(values || {});
+  if (!names.length || !names.every(isVarName)) throw new Error("vault: nothing to hand to the Shortcut");
+  return "shortcuts://run-shortcut?name=" + encodeURIComponent(name) + "&input=text&text=" + encodeURIComponent(JSON.stringify(values));
+}

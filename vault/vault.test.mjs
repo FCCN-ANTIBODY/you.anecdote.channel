@@ -1,6 +1,6 @@
 // node vault/vault.test.mjs — seal, list, open, export, import, and refuse: the vault without the authenticator.
 import { encodeIdentity, recipientOf, mintAgeIdentity } from "../anecdote.channel/composer/age-mint.mjs";
-import { empty, put, remove, open, parse, merge, serialize, release, reveal, guess } from "./vault.mjs";
+import { empty, put, remove, open, parse, merge, serialize, release, reveal, guess, shortcutLink } from "./vault.mjs";
 import { decrypt } from "../anecdote.channel/composer/age-seal.mjs";
 let fails = 0; const ok = (c, m) => { if (!c) { console.error("FAIL: " + m); fails++; } else console.log("  ok: " + m); };
 const throws = async (f) => { try { await f(); return false; } catch { return true; } };
@@ -56,6 +56,17 @@ ok(await throws(() => put(v, "empty", "")), "an empty value is refused");
   ok(await throws(() => reveal(identity, v, [])), "reveal with nothing picked is refused");
   ok(await throws(() => reveal(identity, v, [["X", "no/such"]])), "reveal of a missing entry is refused");
   ok(guess(v, "R2") === "r2/token", "guess finds the entry that names the variable");
+}
+
+// shortcutLink: the revealed values, handed to a Shortcut on this phone
+{
+  const link = shortcutLink("Pages proof", { CLOUDFLARE_API_TOKEN: "a&b=c d", CLOUDFLARE_ACCOUNT_ID: "acct" });
+  const u = new URL(link);
+  ok(u.protocol === "shortcuts:" && u.searchParams.get("name") === "Pages proof" && u.searchParams.get("input") === "text", "a shortcut link names the Shortcut and text input");
+  ok(JSON.parse(u.searchParams.get("text")).CLOUDFLARE_API_TOKEN === "a&b=c d", "values survive the link as JSON");
+  ok(await throws(() => shortcutLink("", { X: "1" })), "a Shortcut needs a name");
+  ok(await throws(() => shortcutLink("a\nb", { X: "1" })), "a name with a control character is refused");
+  ok(await throws(() => shortcutLink("ok", {})), "nothing to hand is refused");
 }
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); } console.log("vault tests passed");
