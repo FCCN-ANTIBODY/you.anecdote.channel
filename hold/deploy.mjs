@@ -96,7 +96,10 @@ export function pack(held, values, { project = projectOf(held.files), branch }) 
   if (!project || !/^[a-z0-9-]+$/.test(project)) throw new Error("no Pages project to deploy to");
   if (!branch || !/^[A-Za-z0-9._\/-]+$/.test(branch)) throw new Error("no branch to deploy to");
   const manifest = {}, upload = new Map();
-  for (const [path, f] of held.files) {
+  // The list itself goes too, or the deployed site could not be held again.
+  const all = new Map(held.files);
+  if (held.listText) all.set("/.well-known/trade-node-files.json", { bytes: enc.encode(held.listText), type: "application/json" });
+  for (const [path, f] of all) {
     const key = assetKey(path, f.bytes);
     manifest[path] = key;
     if (!upload.has(key)) upload.set(key, { key, value: base64(f.bytes), metadata: { contentType: f.type }, base64: true });

@@ -17,12 +17,12 @@ ok(assetKey("/index.html", te.encode(page)) === "3680cef9872e8a5a547a074e1919d95
 
 const file = (s, type = "text/html") => ({ bytes: te.encode(s), type });
 const held = { files: new Map([["/index.html", file("<p>a")], ["/copy.html", file("<p>a")], ["/you.yml", file('url: "x"\nproject: "you-discoverywritten"\n', "text/yaml")]]),
-  extras: { _headers: "/*\n  X: y\n", _redirects: "/a /b 301\n" }, stamp: { commit: "c1" } };
+  extras: { _headers: "/*\n  X: y\n", _redirects: "/a /b 301\n" }, stamp: { commit: "c1" }, listText: '{"files":{}}' };
 ok(projectOf(held.files) === "you-discoverywritten", "the project comes from the held you.yml");
 const p = pack(held, { CLOUDFLARE_PAGES_TOKEN: "tok", CLOUDFLARE_ACCOUNT_ID: "acct" }, { branch: "phone-proof" });
 const manifest = JSON.parse(p.manifest), upload = JSON.parse(p.upload);
-ok(Object.keys(manifest).sort().join() === "/copy.html,/index.html,/you.yml", "every held file is in the manifest");
-ok(upload.length === 2 && manifest["/index.html"] === manifest["/copy.html"], "the same bytes upload once");
+ok(Object.keys(manifest).sort().join() === "/.well-known/trade-node-files.json,/copy.html,/index.html,/you.yml", "every held file, and the list, is in the manifest");
+ok(upload.length === 3 && manifest["/index.html"] === manifest["/copy.html"], "the same bytes upload once");
 ok(upload.every((u) => u.base64 && Buffer.from(u.value, "base64").length > 0 && u.metadata.contentType), "uploads are base64 with a type");
 ok(p.token_url === "https://api.cloudflare.com/client/v4/accounts/acct/pages/projects/you-discoverywritten/upload-token" && p.auth === "Bearer tok", "the token call is spelled out");
 ok(p.deploy_url.endsWith("/accounts/acct/pages/projects/you-discoverywritten/deployments") && p.branch === "phone-proof", "the deployment call is spelled out");

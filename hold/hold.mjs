@@ -46,7 +46,8 @@ export async function held({ caches, subtle }) {
   const cache = await caches.open(HELD);
   const listRes = await cache.match(LIST);
   if (!listRes) throw new Error("nothing is held on this phone yet");
-  const list = JSON.parse(await listRes.text());
+  const listText = await listRes.text();
+  const list = JSON.parse(listText);
   const files = new Map(), bad = [];
   for (const [p, want] of Object.entries(list.files || {})) {
     const r = await cache.match(p);
@@ -55,7 +56,7 @@ export async function held({ caches, subtle }) {
     else files.set(p, { bytes, type: want.type });
   }
   if (bad.length) throw new Error("the held copy is not whole: " + bad.slice(0, 3).join(", ") + (bad.length > 3 ? " and " + (bad.length - 3) + " more" : ""));
-  return { list, files, extras: list.extras || {}, stamp: await stampOf(files, list) };
+  return { list, listText, files, extras: list.extras || {}, stamp: await stampOf(files, list) };
 }
 
 async function stampOf(files, list) {
