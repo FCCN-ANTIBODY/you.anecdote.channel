@@ -18,6 +18,21 @@ wants:
     lifecycle: durable
     disposition: private
 
+  - label: staff
+    holds: "staff.json -- the You users this control point acknowledges (moniker, role, passkey key and fingerprint, recipient, and the signed registration that anyone can re-verify). Served at /.well-known/you/staff.json"
+    lifecycle: durable
+    disposition: public
+
+  - label: team
+    holds: "an exported team.json -- the people whose passkeys this control point helped mint: moniker, age recipient, credential id and public key, the invite each answered. Public halves only"
+    lifecycle: durable
+    disposition: private
+
+  - label: frame-ancestors
+    holds: "the header the node sends for /frame/*: frame-ancestors https://<apex> https://*.<apex>. Pages on this domain may embed the gesture; nothing else may"
+    lifecycle: durable
+    disposition: on-request
+
   - label: vault
     holds: "an exported vault.json -- named values sealed to the operator's passkey at purpose vault; ciphertext, but its names and notes are plaintext"
     lifecycle: durable

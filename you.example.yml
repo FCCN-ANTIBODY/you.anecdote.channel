@@ -29,6 +29,10 @@ engine: "https://you.anecdote.channel"
 # an empty branch of any age publishes the same bytes as any other empty branch.
 branch: you                             # the wing this engine packages, addressable in isolation
 
+# Who may embed /frame/ is not configured: it is this control point's own domain (the apex and its
+# subdomains), derived from `url`. Send, for /frame/*:
+#   Content-Security-Policy: frame-ancestors https://<apex> https://*.<apex>
+
 # A secure-context origin for PROBING only — does `prf` answer on this phone? Never
 # mint a credential here that anyone is meant to keep: it binds to the wrong RP ID.
 probe_origin: ""                        # optional: somewhere to test `prf` without minting a real credential

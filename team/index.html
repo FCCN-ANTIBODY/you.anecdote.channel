@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<!-- team/ — THE TEAM THIS PHONE SPAWNED. Invite by QR, read the answer by camera, keep the public halves.
+     The rules are team.mjs; the other device's side is join.html. Kept on this phone in localStorage
+     ("you.team") and exportable; nothing in it is secret, but it is the arrangement, so treat it with care. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — team</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1rem 1rem 3rem; font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin-inline: auto; }
+  h1 { font-size: 1.5rem; margin: .2rem 0 .2rem; } h2 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  button { font: inherit; padding: .6rem 1.1rem; margin: .3rem .3rem .3rem 0; border-radius: .6rem; cursor: pointer; }
+  button.primary { font-weight: 600; }
+  video { width: 100%; max-height: 50vh; background: #000; border-radius: .7rem; display: block; margin: .5rem 0; }
+  canvas.still { image-rendering: pixelated; width: min(100%, 22rem); display: block; margin: .6rem auto; border-radius: .4rem; }
+  ul { list-style: none; padding: 0; margin: 0; } li { padding: .65rem 0; border-bottom: 1px solid rgba(127,127,127,.25); display: flex; gap: .6rem; align-items: baseline; }
+  li .who { font-weight: 600; } li .meta { font-size: .85em; opacity: .7; flex: 1; } li button { padding: .25rem .6rem; font-size: .85em; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: .85em; word-break: break-all; }
+  .card { border: 1px solid rgba(127,127,127,.3); border-radius: .8rem; padding: .8rem 1rem; margin-top: .6rem; }
+</style>
+<body>
+<h1>team</h1>
+<p class="muted">People whose passkey this phone helped make. Invite with a QR; they show one back.</p>
+<p id="status" class="muted"></p>
+
+<div class="card">
+  <button id="invite" class="primary">invite someone</button>
+  <div id="inviting" hidden>
+    <p>Have them scan this with their phone's camera. It opens a page where they make their own passkey.</p>
+    <canvas id="inviteQR" class="still"></canvas>
+    <p class="muted" style="text-align:center">or send the link: <code id="inviteLink"></code></p>
+    <p>When their phone shows a code back, read it:</p>
+    <button id="scan" class="primary">read their reply</button> <button id="done">done</button>
+    <video id="v" playsinline muted hidden></video>
+  </div>
+</div>
+
+<h2>Members</h2>
+<ul id="members"></ul>
+
+<h2>Keep a copy</h2>
+<button id="lines">copy as recipients.txt lines</button> <button id="export">export team.json</button>
+<label class="muted" style="display:block;margin-top:.4rem">import <input id="import" type="file" accept=".json,application/json"></label>
+
+<script type="module">
+import { empty, invite, joinURL, parseJoin, admit, removeMember, dropStale, recipientLines, parseTeam } from "./team.mjs";
+import { drawStill, scan } from "./still.mjs";
+const $ = (id) => document.getElementById(id);
+const KEY = "you.team";
+const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; };
+let team; try { team = localStorage.getItem(KEY) ? parseTeam(localStorage.getItem(KEY)) : empty(); } catch (e) { team = empty(); say("the stored team did not read: " + e.message, "bad"); }
+team = dropStale(team);
+const save = () => localStorage.setItem(KEY, JSON.stringify(team));
+let stop = null;
+
+function render() {
+  const ul = $("members"); ul.innerHTML = "";
+  if (!team.members.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "nobody yet."; ul.appendChild(li); }
+  for (const m of team.members) {
+    const li = document.createElement("li");
+    const who = document.createElement("span"); who.className = "who"; who.textContent = m.moniker;
+    const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = `${m.recipient.slice(0, 12)}… · joined ${new Date(m.joinedAt).toLocaleDateString()}`;
+    const x = document.createElement("button"); x.textContent = "remove";
+    x.onclick = () => { if (confirm(`Remove ${m.moniker}? They keep their passkey; they just stop being on this phone's list.`)) { team = removeMember(team, m.recipient); save(); render(); } };
+    li.append(who, meta, x); ul.appendChild(li);
+  }
+}
+
+$("invite").onclick = () => {
+  const r = invite(team); team = r.team; save();
+  const url = joinURL(location.origin, r.code);
+  drawStill($("inviteQR"), url); $("inviteLink").textContent = url;
+  $("inviting").hidden = false; $("invite").hidden = true; say("invite ready. It works once, for a week.");
+};
+
+$("scan").onclick = async () => {
+  if (stop) return;
+  try {
+    stop = await scan($("v"), (text) => {
+      let j; try { j = parseJoin(text); } catch { return; }     // not a reply still: keep looking
+      try { team = admit(team, j); save(); render(); say(`${team.members.at(-1).moniker} joined.`, "ok"); if (navigator.vibrate) navigator.vibrate(80); }
+      catch (e) { say(e.message, "bad"); }
+      stop(); stop = null;
+    });
+    say("looking for their reply…");
+  } catch (e) { say("camera: " + e.message, "bad"); }
+};
+
+$("done").onclick = () => { if (stop) { stop(); stop = null; } $("inviting").hidden = true; $("invite").hidden = false; say(""); };
+$("lines").onclick = async () => { await navigator.clipboard.writeText(recipientLines(team)); say(`copied ${team.members.length} line(s).`, "ok"); };
+$("export").onclick = () => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(team, null, 2) + "\n"], { type: "application/json" }));
+  a.download = "team.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("import").onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  try { const other = parseTeam(await f.text()); const known = new Set(team.members.map((m) => m.recipient));
+        team = { ...team, members: [...team.members, ...other.members.filter((m) => !known.has(m.recipient))] }; save(); render(); say("imported " + f.name, "ok"); }
+  catch (e) { say(e.message, "bad"); }
+  ev.target.value = "";
+};
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// bin/staff verify <staff.json | https://…/.well-known/you/staff.json> [--rp you.<apex>]
+// Re-verifies every acknowledged entry from the published file alone: each listed passkey signed its own
+// registration (moniker, recipient, time) at this control point, with user verification. Exits non-zero if
+// any entry does not. The rp defaults to "you." + the file's domain.
+import { readFile } from "node:fs/promises";
+import { parseRegistry, verifyRegistry, shortPrint } from "../staff/staff.mjs";
+const [cmd, src, ...rest] = process.argv.slice(2);
+if (cmd !== "verify" || !src) { console.error("usage: bin/staff verify <staff.json | url> [--rp you.<apex>]"); process.exit(2); }
+const text = /^https?:\/\//.test(src) ? await (await fetch(src)).text() : await readFile(src, "utf8");
+const reg = parseRegistry(text);
+const i = rest.indexOf("--rp"), rpId = i >= 0 ? rest[i + 1] : "you." + reg.domain;
+const results = await verifyRegistry(reg, { rpId, youOrigin: "https://" + rpId });
+let bad = 0;
+results.forEach((r, k) => { const s = reg.staff[k]; if (!r.ok) bad++;
+  console.log(`${r.ok ? "ok  " : "FAIL"} ${s.moniker.padEnd(16)} ${shortPrint(s.fingerprint)}  ${s.roles.join(",")}${r.ok ? "" : "  — " + r.error}`); });
+console.log(`${results.length - bad}/${results.length} verify against ${rpId}`);
+process.exit(bad ? 1 : 0);

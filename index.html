@@ -47,8 +47,16 @@
 </section>
 
 <section>
-<h2>Vault</h2>
-<p><a href="vault/">vault</a> <span class="muted">— the backstage: protected values sealed to your passkey, kept here as ciphertext, opened one at a time by the gesture.</span></p>
+<h2>Team</h2>
+<p><a href="team/">team</a> <span class="muted">— invite someone by QR; their phone makes its own passkey here and shows one code back; this phone keeps the public halves.</span></p>
+</section>
+
+<section>
+<h2>Passkeys</h2>
+<p><a href="account/">your passkeys</a> <span class="muted">— each one an account on this device. Make as many as you like.</span></p>
+<p><a href="register/">register</a> <span class="muted">— ask to be acknowledged here: pick one of your passkeys, it signs, show the code to the operator.</span></p>
+<p><a href="staff/">staff</a> <span class="muted">— the operator's side: read a registration, compare the fingerprint, acknowledge it. Published at <code>/.well-known/you/staff.json</code>.</span></p>
+<p><a href="frame/">frame</a> <span class="muted">— the gesture, for pages on this domain to embed: it returns a proof the site checks before it dispatches work (<code>frame/verify.mjs</code>).</span></p>
 </section>
 
 <section>
