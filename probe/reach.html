@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<!-- Can a page on this phone talk to Cloudflare and GitHub by itself, with no relay in between?
+
+     Each row makes one real request from this page and shows what the browser handed back: the
+     status and the start of the body when the page was allowed to read it, or the browser's error
+     when it was not. The "no-cors" rows send the same request with the response hidden on purpose:
+     if those succeed where the plain row fails, the request reached the server and only the
+     browser's cross-origin rule kept the answer from the page. Open the browser console to see the
+     browser's own words for any block.
+
+     A token can be pasted or released from this device's vault with the gesture. It lives in this
+     page's memory only: nothing is stored, nothing is sent anywhere but the endpoint named on the row. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>reach probe</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1.2rem 1rem 3rem; font: 15px/1.55 system-ui, sans-serif; max-width: 42rem; margin-inline: auto; }
+  button { font: inherit; padding: .5rem 1rem; margin: .3rem .4rem .3rem 0; cursor: pointer; }
+  input, select { font: inherit; padding: .4rem .5rem; width: 100%; box-sizing: border-box; margin: .2rem 0 .5rem; border-radius: .4rem; }
+  pre { background: rgba(127,127,127,.12); padding: .8rem; overflow-x: auto; font-size: .8rem; white-space: pre-wrap; word-break: break-all; }
+  .ok { color: #1a7f37; } .bad { color: #b42318; } .muted { opacity: .7; }
+  .row { border-top: 1px solid rgba(127,127,127,.3); padding: .5rem 0; }
+  .row b { font-weight: 600; }
+</style>
+<body>
+<h1>reach probe</h1>
+<p class="muted">From <code id="origin"></code>. Every request below is made by this page, on this device, right now.</p>
+
+<label>Cloudflare API token <span class="muted">(kept in this page's memory only)</span>
+  <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="paste, or release from the vault below"></label>
+<div id="vaultpick" hidden>
+  <label>Vault entry for the token <select id="entry"></select></label>
+  <button id="release">release from the vault: the gesture</button>
+</div>
+<label>Cloudflare account ID <span class="muted">(optional: adds the Pages projects row)</span>
+  <input id="account" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<label>GitHub repository <input id="repo" value="FCCN-ANTIBODY/jekyll-enough" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<p>
+  <button id="run">run every row</button>
+  <button id="forget" class="muted">forget the token</button>
+</p>
+<p id="status" class="muted"></p>
+<div id="rows"></div>
+<pre id="summary" hidden></pre>
+
+<script type="module">
+import { derive } from "../bottle/you-key.mjs";
+import { parse, reveal, guess } from "../vault/vault.mjs";
+
+const $ = (id) => document.getElementById(id);
+const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; };
+$("origin").textContent = location.origin;
+const CF = "https://api.cloudflare.com/client/v4";
+
+let vault = null;
+try { vault = parse(localStorage.getItem("you.vault"), localStorage.getItem("you.vault.recipient")); } catch {}
+if (vault && vault.entries.length) {
+  for (const e of vault.entries) $("entry").append(Object.assign(document.createElement("option"), { value: e.name, textContent: e.name }));
+  $("entry").value = guess(vault, "CLOUDFLARE_API_TOKEN");
+  $("vaultpick").hidden = false;
+}
+$("release").onclick = async () => {
+  let d;
+  try { d = await derive("vault", null, { pick: true }); } catch (e) { say("The gesture did not complete: " + e.message, "bad"); return; }
+  try {
+    if (d.recipient !== vault.recipient) throw new Error("that passkey does not open this vault");
+    const { TOKEN } = await reveal(d.identity, vault, [["TOKEN", $("entry").value]]);
+    $("token").value = TOKEN; say("Released into this page. Nothing was stored.", "ok");
+  } catch (e) { say(e.message, "bad"); } finally { d = null; }
+};
+$("forget").onclick = () => { $("token").value = ""; say("Forgotten."); };
+
+// Each row: what it asks, and the request. `auth` rows need the token; `opaque` rows hide the answer on purpose.
+function rows() {
+  const tok = $("token").value.trim(), acct = $("account").value.trim(), repo = $("repo").value.trim();
+  const bearer = { Authorization: "Bearer " + tok };
+  const list = [
+    { name: "Cloudflare: verify the token", url: CF + "/user/tokens/verify", init: { headers: bearer }, need: tok },
+    { name: "Cloudflare: same address, no token (no preflight)", url: CF + "/user/tokens/verify", init: {} },
+    { name: "Cloudflare: same address, answer hidden on purpose", url: CF + "/user/tokens/verify", init: { mode: "no-cors" } },
+  ];
+  if (acct) list.push({ name: "Cloudflare: list Pages projects", url: CF + "/accounts/" + encodeURIComponent(acct) + "/pages/projects", init: { headers: bearer }, need: tok });
+  list.push(
+    { name: "GitHub git: refs, as a git clone asks", url: "https://github.com/" + repo + ".git/info/refs?service=git-upload-pack", init: {} },
+    { name: "GitHub git: same, answer hidden on purpose", url: "https://github.com/" + repo + ".git/info/refs?service=git-upload-pack", init: { mode: "no-cors" } },
+    { name: "GitHub API: the whole file tree", url: "https://api.github.com/repos/" + repo + "/git/trees/HEAD?recursive=1", init: {} },
+    { name: "GitHub raw: one file", url: "https://raw.githubusercontent.com/" + repo + "/HEAD/README.md", init: {} },
+    { name: "GitHub codeload: the tarball", url: "https://codeload.github.com/" + repo + "/tar.gz/HEAD", init: {} },
+  );
+  return list;
+}
+
+async function probe(r) {
+  const div = document.createElement("div"); div.className = "row";
+  const head = document.createElement("div"); head.append(Object.assign(document.createElement("b"), { textContent: r.name }));
+  const out = document.createElement("pre"); out.textContent = "…";
+  div.append(head, Object.assign(document.createElement("div"), { className: "muted", textContent: r.url.replace(/^https:\/\//, "") }), out);
+  $("rows").append(div);
+  if (r.need === "") { out.textContent = "skipped: needs the token"; return { name: r.name, result: "skipped" }; }
+  const t0 = performance.now();
+  try {
+    const res = await fetch(r.url, { ...r.init, cache: "no-store", credentials: "omit" });
+    const ms = Math.round(performance.now() - t0);
+    if (res.type === "opaque") {
+      out.className = "ok"; out.textContent = "reached the server (" + ms + " ms). The browser hid the answer, as this row asked.";
+      return { name: r.name, result: "reached, answer hidden" };
+    }
+    const body = (await res.text()).slice(0, 400);
+    out.className = res.ok ? "ok" : "bad";
+    out.textContent = "page could read it: HTTP " + res.status + " (" + ms + " ms)\n" + body;
+    return { name: r.name, result: "readable, HTTP " + res.status };
+  } catch (e) {
+    out.className = "bad";
+    out.textContent = "the browser withheld the answer: " + e.name + ": " + e.message + "\n(the console names the reason)";
+    return { name: r.name, result: "blocked: " + e.message };
+  }
+}
+
+$("run").onclick = async () => {
+  $("rows").innerHTML = ""; $("summary").hidden = true; say("running…");
+  const results = [];
+  for (const r of rows()) results.push(await probe(r));
+  $("summary").textContent = navigator.userAgent + "\n" + location.origin + "\n" + results.map((x) => "- " + x.name + ": " + x.result).join("\n");
+  $("summary").hidden = false; say("Done. The summary at the bottom holds no token; it is safe to copy and send.", "ok");
+};
+</script>
+</body>
+</html>
