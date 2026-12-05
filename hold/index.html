@@ -54,7 +54,7 @@ $("go").onclick = async () => {
     if (r.whole) say("held " + r.count + " files, every hash checked.", "ok");
     else say(r.bad.length + " of " + r.count + " files did not match the list (" + r.bad.slice(0, 3).join(", ") + "). Nothing was replaced.", "bad");
   } catch (e) { say(e.message, "bad"); }
-  finally { $("go").disabled = false; show(); }
+  finally { $("go").disabled = false; await show(); }
 };
 show();
 </script>
