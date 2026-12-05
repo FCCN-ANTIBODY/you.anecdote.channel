@@ -26,10 +26,23 @@
 </dl>
 <button id="go">hold this site</button>
 <p id="status" class="muted"></p>
+<section id="dep">
+<h2 style="font-size:1.1rem;margin-top:1.6rem">deploy what is held</h2>
+<p class="muted">Built here from the held copy, with no network. The Shortcut <code>trade</code> only sends it.</p>
+<label>to <select id="branch"><option value="phone-proof">phone-proof (a preview)</option><option value="main">main (the live site)</option></select></label>
+<div id="picks"></div>
+<button id="build">build the deploy — the gesture</button>
+<button id="send" hidden>send to the Shortcut</button>
+<p id="dstatus" class="muted"></p>
+</section>
+
 <p class="muted">Safari may clear a site's storage after weeks unused; added to the Home Screen, it keeps it.</p>
 
 <script type="module">
 import { hold, held } from "./hold.mjs";
+import { pack } from "./deploy.mjs";
+import { derive } from "../bottle/you-key.mjs";
+import { parse, reveal } from "../vault/vault.mjs";
 const $ = (id) => document.getElementById(id);
 const say = (t, c = "muted") => { $("status").className = c; $("status").textContent = t; };
 const short = (s) => s ? (s.commit || "?").slice(0, 7) + " (node " + (s.node || "?").slice(0, 7) + ")" : "none";
@@ -57,6 +70,46 @@ $("go").onclick = async () => {
   finally { $("go").disabled = false; await show(); }
 };
 show();
+
+// DEPLOY: pick the vault entries, make the gesture, build the package from what is held, hand it over.
+const WANT = ["CLOUDFLARE_PAGES_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
+const dsay = (t, c = "muted") => { $("dstatus").className = c; $("dstatus").textContent = t; };
+let vault = null, ready = null;
+try { vault = parse(localStorage.getItem("you.vault"), localStorage.getItem("you.vault.recipient")); }
+catch { dsay("No vault on this phone yet. Set it up at /vault/ first.", "bad"); $("build").disabled = true; }
+for (const name of WANT) {
+  const label = document.createElement("label"), code = document.createElement("code"), sel = document.createElement("select");
+  code.textContent = name; sel.dataset.name = name;
+  sel.append(Object.assign(document.createElement("option"), { value: "", textContent: "pick an entry" }));
+  for (const e of vault?.entries || []) { const o = document.createElement("option"); o.value = o.textContent = e.name; sel.append(o); }
+  if (vault && vault.entries.some((e) => e.name === name)) sel.value = name;   // only an exact name, never a guess
+  label.append(code, " is ", sel); $("picks").append(label, document.createElement("br"));
+}
+$("build").onclick = async () => {
+  ready = null; $("send").hidden = true;
+  let h;
+  try { h = await held({ caches, subtle: crypto.subtle }); } catch (e) { dsay(e.message + " Hold the site first.", "bad"); return; }
+  const picks = [...document.querySelectorAll("select[data-name]")].map((s) => [s.dataset.name, s.value]);
+  let identity;
+  try { ({ identity } = await derive("vault")); } catch (e) { dsay("the gesture did not complete: " + e.message, "bad"); return; }
+  try {
+    const p = pack(h, await reveal(identity, vault, picks), { branch: $("branch").value });
+    ready = new File([JSON.stringify(p)], "trade-deploy.json", { type: "application/json" });
+    $("send").hidden = false;
+    dsay("built: " + h.files.size + " files of " + p.project + " to " + p.branch + ". Tap send and pick trade.", "ok");
+    setTimeout(() => { ready = null; $("send").hidden = true; }, 120000);
+  } catch (e) { dsay(e.message, "bad"); }
+  finally { identity = null; }
+};
+$("send").onclick = async () => {
+  if (!ready) return;
+  const f = ready;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] });
+    else throw new Error("this browser cannot share a file");
+    ready = null; $("send").hidden = true; dsay("handed over. The token went with it, to the Shortcut only.", "ok");
+  } catch (e) { if (e.name !== "AbortError") dsay(e.message, "bad"); }
+};
 </script>
 </body>
 </html>
