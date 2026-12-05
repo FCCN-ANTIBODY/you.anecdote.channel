@@ -85,6 +85,7 @@ export async function reveal(identity, vault, picks) {
   const out = {};
   for (const [name, entryName] of picks) {
     if (!VAR.test(name)) throw new Error("vault: " + name + " is not a variable name (A–Z, 0–9, _)");
+    if (!entryName) throw new Error("vault: pick an entry for " + name);
     const entry = vault.entries.find((e) => e.name === entryName);
     if (!entry) throw new Error("vault: no entry called " + entryName);
     const value = await open(identity, entry);
@@ -106,11 +107,9 @@ export async function release(identity, vault, picks, to) {
   return b64(await encrypt([to], te.encode(lines.join("\n") + "\n")));
 }
 
-// Which entry most likely answers NAME: CLOUDFLARE_PAGES_TOKEN finds "discoverywritten.com pages token".
-export function guess(vault, name) {
-  const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const want = flat(name).replace("cloudflare", "");
-  return (vault.entries.find((e) => flat(e.name).includes(want)) || vault.entries[0] || {}).name || null;
+// The entry named exactly NAME, or "" for none: a picker preselects only an exact name, never a guess.
+export function named(vault, name) {
+  return (vault && vault.entries.some((e) => e.name === name)) ? name : "";
 }
 
 // TO A SHORTCUT: revealed values as a shortcuts:// link that runs the person's named Shortcut on this

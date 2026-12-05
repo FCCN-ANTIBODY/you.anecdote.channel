@@ -43,7 +43,7 @@
 
 <script type="module">
 import { derive } from "../bottle/you-key.mjs";
-import { parse, release, reveal, guess, shortcutLink } from "./vault.mjs";
+import { parse, release, reveal, named, shortcutLink } from "./vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const say = (text, cls = "muted") => { $("status").className = cls; $("status").textContent = text; };
@@ -65,12 +65,13 @@ for (const name of want.length ? want : ["VALUE"]) {
   label.append(code, " is ");
   const sel = document.createElement("select");
   sel.dataset.name = name;
+  sel.append(Object.assign(document.createElement("option"), { value: "", textContent: "pick an entry" }));
   for (const e of vault?.entries || []) {
     const o = document.createElement("option");
     o.value = o.textContent = e.name;
     sel.append(o);
   }
-  if (vault) sel.value = guess(vault, name);
+  if (vault) sel.value = named(vault, name);
   label.append(sel);
   $("picks").append(label);
 }

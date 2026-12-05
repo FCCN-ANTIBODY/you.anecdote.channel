@@ -49,7 +49,7 @@
 import { derive, accounts, unb64u } from "../bottle/you-key.mjs";
 import { decrypt } from "../anecdote.channel/composer/age-seal.mjs";
 import { PROTOCOL, mayEmbed, checkRequest } from "./frame.mjs";
-import { parse as parseVault, reveal, guess } from "../vault/vault.mjs";
+import { parse as parseVault, reveal, named } from "../vault/vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; fit(); };
@@ -83,8 +83,9 @@ function ask(origin, msg) {
       const label = document.createElement("label");
       label.append(Object.assign(document.createElement("code"), { textContent: name }), " is ");
       const sel = document.createElement("select"); sel.dataset.name = name;
+      sel.append(Object.assign(document.createElement("option"), { value: "", textContent: "pick an entry" }));
       for (const e of vault.entries) sel.append(Object.assign(document.createElement("option"), { value: e.name, textContent: e.name }));
-      sel.value = guess(vault, name);
+      sel.value = named(vault, name);
       label.append(sel); $("picks").append(label);
     }
   }

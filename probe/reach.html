@@ -48,7 +48,7 @@
 
 <script type="module">
 import { derive } from "../bottle/you-key.mjs";
-import { parse, reveal, guess } from "../vault/vault.mjs";
+import { parse, reveal, named } from "../vault/vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; };
@@ -58,8 +58,9 @@ const CF = "https://api.cloudflare.com/client/v4";
 let vault = null;
 try { vault = parse(localStorage.getItem("you.vault"), localStorage.getItem("you.vault.recipient")); } catch {}
 if (vault && vault.entries.length) {
+  $("entry").append(Object.assign(document.createElement("option"), { value: "", textContent: "pick an entry" }));
   for (const e of vault.entries) $("entry").append(Object.assign(document.createElement("option"), { value: e.name, textContent: e.name }));
-  $("entry").value = guess(vault, "CLOUDFLARE_PAGES_TOKEN");
+  $("entry").value = named(vault, "CLOUDFLARE_PAGES_TOKEN");
   $("vaultpick").hidden = false;
 }
 $("release").onclick = async () => {
