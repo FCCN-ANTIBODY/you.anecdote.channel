@@ -23,6 +23,11 @@ ok(checkRequest({ ...base, op: "prove", challenge: "A".repeat(43) }) === null, "
 ok(checkRequest({ ...base, op: "prove" }) !== null, "prove without a challenge is refused");
 ok(checkRequest({ ...base, op: "gesture", challenge: "A".repeat(43) }) !== null, "an op that is not offered is refused");
 ok(checkRequest({ ...base, protocol: "you.frame/v1", op: "hello" }) !== null, "the old protocol is refused");
+ok(checkRequest({ ...base, op: "release", want: ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] }) === null, "release with variable names is well formed");
+ok(checkRequest({ ...base, op: "release" }) !== null, "release without names is refused");
+ok(checkRequest({ ...base, op: "release", want: ["lower"] }) !== null, "release refuses a name that is not a variable name");
+ok(checkRequest({ ...base, op: "release", want: ["A", "A"] }) !== null, "release refuses a repeated name");
+ok(checkRequest({ ...base, op: "release", want: Array.from({ length: 9 }, (_, i) => "V" + i) }) !== null, "release refuses more than 8 names");
 
 // ---- the proof: a software authenticator, P-256, DER signatures, the real byte layout ----
 const subtle = crypto.subtle, te = new TextEncoder();

@@ -37,7 +37,7 @@
 
 <script type="module">
 import { derive } from "../bottle/you-key.mjs";
-import { parse, release } from "./vault.mjs";
+import { parse, release, guess } from "./vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const say = (text, cls = "muted") => { $("status").className = cls; $("status").textContent = text; };
@@ -60,9 +60,9 @@ for (const name of want.length ? want : ["VALUE"]) {
   for (const e of vault?.entries || []) {
     const o = document.createElement("option");
     o.value = o.textContent = e.name;
-    if (e.name.toLowerCase().replace(/[^a-z0-9]/g, "").includes(name.toLowerCase().replace(/[^a-z0-9]/g, "").replace("cloudflare", ""))) o.selected = true;
     sel.append(o);
   }
+  if (vault) sel.value = guess(vault, name);
   label.append(sel);
   $("picks").append(label);
 }
