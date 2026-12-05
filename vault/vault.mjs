@@ -113,3 +113,11 @@ export function shortcutLink(name, values) {
   if (!names.length || !names.every(isVarName)) throw new Error("vault: nothing to hand to the Shortcut");
   return "shortcuts://run-shortcut?name=" + encodeURIComponent(name) + "&input=text&text=" + encodeURIComponent(JSON.stringify(values));
 }
+
+// TO A SCRIPTABLE SCRIPT: the same, straight to Scriptable, each value a query parameter of the run
+// (its args.queryParameters). No Shortcut in between.
+export function scriptableLink(name, values) {
+  shortcutLink(name, values);  // the same checks
+  const q = Object.entries(values).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+  return "scriptable:///run?scriptName=" + encodeURIComponent(name) + "&" + q;
+}

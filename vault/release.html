@@ -9,7 +9,8 @@
 
      ?shortcut=<name>&want=NAME,NAME instead hands the values to your own Shortcut on this phone, in
      the clear, as its text input (one JSON object): no one-time key, no clipboard. For you, asking
-     from your own phone; the Shortcut is the only thing that sees them. -->
+     from your own phone; the Shortcut is the only thing that sees them. ?scriptable=<name> does the
+     same straight into a Scriptable script (phone/trade.js), as its query parameters. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/icon.svg">
@@ -33,7 +34,7 @@
 <div id="picks"></div>
 <button id="go">release — the gesture</button>
 
-<button id="hand" hidden>open the Shortcut</button>
+<button id="hand" hidden>open it</button>
 
 <section id="out" hidden>
   <p class="ok">Sealed to the one-time key. Copy all of it, including the first line, and paste it where the run is listening.</p>
@@ -43,15 +44,16 @@
 
 <script type="module">
 import { derive } from "../bottle/you-key.mjs";
-import { parse, release, reveal, guess, shortcutLink } from "./vault.mjs";
+import { parse, release, reveal, guess, shortcutLink, scriptableLink } from "./vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const say = (text, cls = "muted") => { $("status").className = cls; $("status").textContent = text; };
 const q = new URLSearchParams(location.search);
 const want = (q.get("want") || "").split(",").map((s) => s.trim()).filter(Boolean);
 $("to").value = q.get("to") || "";
-const shortcut = q.get("shortcut");
-if (shortcut) { $("tolabel").hidden = true; $("go").textContent = "release to the Shortcut \u201c" + shortcut + "\u201d"; }
+const shortcut = q.get("shortcut") || q.get("scriptable");
+const toLink = q.get("scriptable") ? scriptableLink : shortcutLink;
+if (shortcut) { $("tolabel").hidden = true; $("go").textContent = "release to \u201c" + shortcut + "\u201d"; }
 if (q.get("for")) $("for").textContent = "For: " + q.get("for");
 
 let vault = null;
@@ -83,10 +85,10 @@ $("go").onclick = async () => {
   if (shortcut) {
     // Safari may refuse a scheme change that follows the gesture's await; then one more tap carries it.
     try {
-      let link = shortcutLink(shortcut, await reveal(identity, vault, picks));
+      let link = toLink(shortcut, await reveal(identity, vault, picks));
       const go = () => { const l = link; link = null; $("hand").hidden = true; if (l) location.href = l; };
       $("hand").onclick = go; $("hand").hidden = false;
-      say("released. If Shortcuts did not open, tap \u201copen the Shortcut\u201d.", "ok");
+      say("released. If nothing opened, tap \u201copen it\u201d.", "ok");
       setTimeout(() => { if (link) location.href = link; }, 0);
       setTimeout(() => { link = null; $("hand").hidden = true; }, 60000);
     } catch (e) { say(e.message, "bad"); }
