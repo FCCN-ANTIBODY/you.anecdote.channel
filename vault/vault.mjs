@@ -63,3 +63,28 @@ export function merge(vault, other) {
 }
 
 export const serialize = (vault) => JSON.stringify(vault, null, 2) + "\n";
+
+// RELEASE: hand a few values to a one-time key that is not yours, without them ever resting in the
+// clear anywhere. The other side (a deploy run, say) mints an age keypair that lives only as long as
+// it does and shows its recipient; this opens each picked entry with the identity and seals all of
+// them, as `NAME=value` lines, to that recipient alone. What leaves the phone is ciphertext only the
+// one-time key opens, and that key dies with the run.
+//
+// `picks` is [[NAME, entryName], ...]. NAME is an environment-variable name; a value may not hold a
+// newline, so the lines cannot be forged into extra variables. Returns the age file as base64.
+const VAR = /^[A-Z][A-Z0-9_]{0,63}$/;
+export async function release(identity, vault, picks, to) {
+  if (!RECIPIENT.test(to)) throw new Error("vault: release needs an age recipient (age1…)");
+  if (to === vault.recipient) throw new Error("vault: that is this vault's own recipient, not a one-time key");
+  if (!picks.length) throw new Error("vault: nothing picked to release");
+  const lines = [];
+  for (const [name, entryName] of picks) {
+    if (!VAR.test(name)) throw new Error("vault: " + name + " is not a variable name (A–Z, 0–9, _)");
+    const entry = vault.entries.find((e) => e.name === entryName);
+    if (!entry) throw new Error("vault: no entry called " + entryName);
+    const value = await open(identity, entry);
+    if (/[\r\n]/.test(value)) throw new Error("vault: " + entryName + " holds a newline and cannot be released as a line");
+    lines.push(name + "=" + value);
+  }
+  return b64(await encrypt([to], te.encode(lines.join("\n") + "\n")));
+}

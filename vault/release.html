@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<!-- vault/release.html — HAND A FEW VALUES TO A ONE-TIME KEY. Linked from a deploy run that is waiting.
+
+     The run mints an age keypair that lives only as long as it does and links here with
+     ?to=<its recipient>&want=NAME,NAME&for=<what it is>. Pick which vault entry answers each NAME,
+     make the gesture, and copy what comes out back to where the run is listening. What you copy is
+     ciphertext only that run's key opens; nothing here is kept, and no value is ever shown. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — release</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1rem 1rem 3rem; font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin-inline: auto; }
+  h1 { font-size: 1.4rem; margin: .2rem 0 .4rem; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  button { font: inherit; padding: .55rem 1rem; margin: .3rem .3rem .3rem 0; border-radius: .5rem; cursor: pointer; }
+  input, select, textarea { font: inherit; padding: .45rem .55rem; width: 100%; box-sizing: border-box; margin: .2rem 0 .5rem; border-radius: .4rem; }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: .8em; min-height: 9rem; }
+  code { font-family: ui-monospace, Menlo, monospace; word-break: break-all; font-size: .9em; }
+</style>
+<body>
+<h1>release</h1>
+<p id="for" class="muted"></p>
+<p id="status" class="muted"></p>
+
+<label>One-time key <span class="muted">(the run's recipient)</span> <input id="to" placeholder="age1…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<div id="picks"></div>
+<button id="go">release — the gesture</button>
+
+<section id="out" hidden>
+  <p class="ok">Sealed to the one-time key. Copy all of it, including the first line, and paste it where the run is listening.</p>
+  <textarea id="cipher" readonly></textarea>
+  <button id="copy">copy</button>
+</section>
+
+<script type="module">
+import { derive } from "../bottle/you-key.mjs";
+import { parse, release } from "./vault.mjs";
+
+const $ = (id) => document.getElementById(id);
+const say = (text, cls = "muted") => { $("status").className = cls; $("status").textContent = text; };
+const q = new URLSearchParams(location.search);
+const want = (q.get("want") || "").split(",").map((s) => s.trim()).filter(Boolean);
+$("to").value = q.get("to") || "";
+if (q.get("for")) $("for").textContent = "For: " + q.get("for");
+
+let vault = null;
+try { vault = parse(localStorage.getItem("you.vault"), localStorage.getItem("you.vault.recipient")); }
+catch { say("No vault on this device yet. Set it up at /vault/ first.", "bad"); }
+
+for (const name of want.length ? want : ["VALUE"]) {
+  const label = document.createElement("label");
+  label.innerHTML = "<code></code> from ";
+  label.querySelector("code").textContent = name;
+  const sel = document.createElement("select");
+  sel.dataset.name = name;
+  for (const e of vault?.entries || []) {
+    const o = document.createElement("option");
+    o.value = o.textContent = e.name;
+    if (e.name.toLowerCase().replace(/[^a-z0-9]/g, "").includes(name.toLowerCase().replace(/[^a-z0-9]/g, "").replace("cloudflare", ""))) o.selected = true;
+    sel.append(o);
+  }
+  label.append(sel);
+  $("picks").append(label);
+}
+
+$("go").onclick = async () => {
+  if (!vault) return;
+  const picks = [...document.querySelectorAll("select[data-name]")].map((s) => [s.dataset.name, s.value]);
+  let identity;
+  try { ({ identity } = await derive("vault")); } catch (e) { say("the gesture did not complete: " + e.message, "bad"); return; }
+  try {
+    const sealed = await release(identity, vault, picks, $("to").value.trim());
+    $("cipher").value = "trade-node release\n" + sealed.replace(/(.{76})/g, "$1\n");
+    $("out").hidden = false; say("released " + picks.length + " value(s). Nothing was shown or kept.", "ok");
+  } catch (e) { say(e.message, "bad"); }
+  finally { identity = null; }
+};
+$("copy").onclick = async () => { await navigator.clipboard.writeText($("cipher").value); say("copied.", "ok"); };
+</script>
+</body>
+</html>
