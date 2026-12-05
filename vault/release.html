@@ -52,8 +52,9 @@ catch { say("No vault on this device yet. Set it up at /vault/ first.", "bad"); 
 
 for (const name of want.length ? want : ["VALUE"]) {
   const label = document.createElement("label");
-  label.innerHTML = "<code></code> from ";
-  label.querySelector("code").textContent = name;
+  const code = document.createElement("code");
+  code.textContent = name;
+  label.append(code, " is ");
   const sel = document.createElement("select");
   sel.dataset.name = name;
   for (const e of vault?.entries || []) {
