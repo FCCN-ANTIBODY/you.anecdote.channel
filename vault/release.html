@@ -5,7 +5,11 @@
      The run mints an age keypair that lives only as long as it does and links here with
      ?to=<its recipient>&want=NAME,NAME&for=<what it is>. Pick which vault entry answers each NAME,
      make the gesture, and copy what comes out back to where the run is listening. What you copy is
-     ciphertext only that run's key opens; nothing here is kept, and no value is ever shown. -->
+     ciphertext only that run's key opens; nothing here is kept, and no value is ever shown.
+
+     ?shortcut=<name>&want=NAME,NAME instead hands the values to your own Shortcut on this phone, in
+     the clear, as its text input (one JSON object): no one-time key, no clipboard. For you, asking
+     from your own phone; the Shortcut is the only thing that sees them. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/icon.svg">
@@ -25,9 +29,11 @@
 <p id="for" class="muted"></p>
 <p id="status" class="muted"></p>
 
-<label>One-time key <span class="muted">(the run's recipient)</span> <input id="to" placeholder="age1…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<label id="tolabel">One-time key <span class="muted">(the run's recipient)</span> <input id="to" placeholder="age1…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 <div id="picks"></div>
 <button id="go">release — the gesture</button>
+
+<button id="hand" hidden>open the Shortcut</button>
 
 <section id="out" hidden>
   <p class="ok">Sealed to the one-time key. Copy all of it, including the first line, and paste it where the run is listening.</p>
@@ -37,13 +43,15 @@
 
 <script type="module">
 import { derive } from "../bottle/you-key.mjs";
-import { parse, release, guess } from "./vault.mjs";
+import { parse, release, reveal, guess, shortcutLink } from "./vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const say = (text, cls = "muted") => { $("status").className = cls; $("status").textContent = text; };
 const q = new URLSearchParams(location.search);
 const want = (q.get("want") || "").split(",").map((s) => s.trim()).filter(Boolean);
 $("to").value = q.get("to") || "";
+const shortcut = q.get("shortcut");
+if (shortcut) { $("tolabel").hidden = true; $("go").textContent = "release to the Shortcut \u201c" + shortcut + "\u201d"; }
 if (q.get("for")) $("for").textContent = "For: " + q.get("for");
 
 let vault = null;
@@ -72,6 +80,19 @@ $("go").onclick = async () => {
   const picks = [...document.querySelectorAll("select[data-name]")].map((s) => [s.dataset.name, s.value]);
   let identity;
   try { ({ identity } = await derive("vault")); } catch (e) { say("the gesture did not complete: " + e.message, "bad"); return; }
+  if (shortcut) {
+    // Safari may refuse a scheme change that follows the gesture's await; then one more tap carries it.
+    try {
+      let link = shortcutLink(shortcut, await reveal(identity, vault, picks));
+      const go = () => { const l = link; link = null; $("hand").hidden = true; if (l) location.href = l; };
+      $("hand").onclick = go; $("hand").hidden = false;
+      say("released. If Shortcuts did not open, tap \u201copen the Shortcut\u201d.", "ok");
+      setTimeout(() => { if (link) location.href = link; }, 0);
+      setTimeout(() => { link = null; $("hand").hidden = true; }, 60000);
+    } catch (e) { say(e.message, "bad"); }
+    finally { identity = null; }
+    return;
+  }
   try {
     const sealed = await release(identity, vault, picks, $("to").value.trim());
     $("cipher").value = "trade-node release\n" + sealed.replace(/(.{76})/g, "$1\n");
