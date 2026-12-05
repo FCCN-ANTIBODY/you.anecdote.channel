@@ -60,7 +60,7 @@
 
 <script type="module">
 import { capabilities, enroll, derive } from "../bottle/you-key.mjs";
-import { empty, put, remove, open, parse, merge, serialize } from "./vault.mjs";
+import { empty, put, remove, rename, open, parse, merge, serialize } from "./vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const VAULT = "you.vault", RCPT = "you.vault.recipient", PURPOSE = "vault", SHOW_MS = 60000;
@@ -106,6 +106,7 @@ function render() {
     const m = document.createElement("div"); m.className = "meta";
     m.textContent = `${e.note ? e.note + " · " : ""}${e.bytes} bytes · sealed ${new Date(e.at).toLocaleString()}`; li.appendChild(m);
     const r = document.createElement("button"); r.textContent = "reveal"; r.onclick = () => reveal(e, li); li.appendChild(r);
+    const n2 = document.createElement("button"); n2.textContent = "rename"; n2.className = "muted"; n2.onclick = () => relabel(e); li.appendChild(n2);
     const x = document.createElement("button"); x.textContent = "remove"; x.className = "muted"; x.onclick = () => drop(e); li.appendChild(x);
     ul.appendChild(li);
   }
@@ -128,6 +129,13 @@ async function reveal(entry, li) {
   shown = { li, el: box, timer: setTimeout(hide, SHOW_MS) };
   value = null;   // the closure on copy still holds it until hide() drops the box
   say("showing " + entry.name + " for up to a minute.", "ok");
+}
+
+function relabel(entry) {
+  const to = (prompt("Rename " + entry.name + " to:", entry.name) || "").trim();
+  if (!to || to === entry.name) return;
+  try { hide(); vault = rename(vault, entry.name, to); save(); render(); say("renamed " + entry.name + " to " + to + ". The sealed value did not change.", "ok"); }
+  catch (e) { say(e.message, "bad"); }
 }
 
 function drop(entry) {

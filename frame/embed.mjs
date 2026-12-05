@@ -8,7 +8,7 @@
 //   const { account, recipient, proof } = await you.prove({ challenge, reason: "start this order" });
 //   // send { orderId, nonce, account, proof } to whoever dispatches the work; it runs verifyProof.
 //   // seal deliveries for this account to `recipient`; later: const { plaintext } = await you.open(sealed)
-//   // the person's own tools: const { values } = await you.release(["CLOUDFLARE_API_TOKEN"], { reason: "deploy you" })
+//   // the person's own tools: const { values } = await you.release(["CLOUDFLARE_PAGES_TOKEN"], { reason: "deploy you" })
 //
 // The frame shows its own buttons; the person taps there. Calls resolve with the frame's answer or reject
 // with its error ("cancelled", "superseded…"). Only pages on the control point's own domain are answered.

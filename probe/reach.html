@@ -59,7 +59,7 @@ let vault = null;
 try { vault = parse(localStorage.getItem("you.vault"), localStorage.getItem("you.vault.recipient")); } catch {}
 if (vault && vault.entries.length) {
   for (const e of vault.entries) $("entry").append(Object.assign(document.createElement("option"), { value: e.name, textContent: e.name }));
-  $("entry").value = guess(vault, "CLOUDFLARE_API_TOKEN");
+  $("entry").value = guess(vault, "CLOUDFLARE_PAGES_TOKEN");
   $("vaultpick").hidden = false;
 }
 $("release").onclick = async () => {
