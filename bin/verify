@@ -49,6 +49,28 @@ def verify(out):
     return missing, checked
 
 
+def unlinked(out):
+    """THE LANDING IS TRUE. Every page this engine serves is linked from index.html, so nothing is
+    reachable only by a typed URL. 404.html is the one exception: it is what a miss shows."""
+    landing = os.path.join(out, "index.html")
+    if not os.path.exists(landing):
+        return []
+    linked = set()
+    for m in PAT.finditer(open(landing, encoding="utf-8", errors="replace").read()):
+        ref = (m.group(2) or "").split("?")[0].split("#")[0].lstrip("./").lstrip("/")
+        if ref:
+            linked.add(ref + "index.html" if ref.endswith("/") else ref)
+    pages = []
+    for base, dirs, fs in os.walk(out):
+        if os.path.relpath(base, out).split(os.sep)[0] in SKIP_ROOTS:
+            continue
+        for f in fs:
+            rel = os.path.relpath(os.path.join(base, f), out).replace(os.sep, "/")
+            if f.endswith(".html") and rel not in ("index.html", "404.html") and rel not in linked:
+                pages.append(rel)
+    return sorted(pages)
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit("usage: bin/verify <dir>")
@@ -62,7 +84,12 @@ def main():
             print("    " + m)
         print("  A page that cannot reach what it imports is a 404 in a browser and fine on disk.")
         return 1
-    print("  tree resolves — %d reference(s), none dangling" % checked)
+    orphans = unlinked(out)
+    if orphans:
+        print("  %d page(s) the landing does not link: %s" % (len(orphans), ", ".join(orphans)))
+        print("  Every page is reachable from index.html, or it is not served. Link it or remove it.")
+        return 1
+    print("  tree resolves — %d reference(s), none dangling; every page linked from the landing" % checked)
     return 0
 
 
