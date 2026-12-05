@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<!-- hold/ — KEEP THIS SITE ON THIS PHONE. Fetches the node's file list and every file in it, checks
+     each sha256, and keeps the set only if all of it checks (hold.mjs). With it held, the site opens
+     with no network (sw.js), and a deploy from this phone sends exactly what is held. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — hold</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1rem 1rem 3rem; font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin-inline: auto; }
+  h1 { font-size: 1.4rem; margin: .2rem 0 .4rem; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+  dt { opacity: .65; } code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  button { font: inherit; padding: .55rem 1rem; margin: .3rem .3rem .3rem 0; border-radius: .5rem; cursor: pointer; }
+</style>
+<body>
+<h1>hold</h1>
+<p class="muted">Keep this site on this phone, checked file by file. Held, it opens with no network, and a deploy from here sends what is held.</p>
+<dl>
+  <dt>live</dt><dd id="live" class="muted">…</dd>
+  <dt>held</dt><dd id="held" class="muted">…</dd>
+  <dt>offline</dt><dd id="sw" class="muted">…</dd>
+</dl>
+<button id="go">hold this site</button>
+<p id="status" class="muted"></p>
+<p class="muted">Safari may clear a site's storage after weeks unused; added to the Home Screen, it keeps it.</p>
+
+<script type="module">
+import { hold, held } from "./hold.mjs";
+const $ = (id) => document.getElementById(id);
+const say = (t, c = "muted") => { $("status").className = c; $("status").textContent = t; };
+const short = (s) => s ? (s.commit || "?").slice(0, 7) + " (node " + (s.node || "?").slice(0, 7) + ")" : "none";
+
+async function show() {
+  try { const s = await (await fetch("/.well-known/trade-node.json", { cache: "no-store" })).json(); $("live").textContent = short(s); $("live").className = ""; }
+  catch { $("live").textContent = "not reachable"; }
+  try { const h = await held({ caches, subtle: crypto.subtle }); $("held").textContent = short(h.stamp) + ", " + h.files.size + " files, whole"; $("held").className = "ok"; }
+  catch (e) { $("held").textContent = e.message; $("held").className = "muted"; }
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready)
+    .then(() => { $("sw").textContent = "this site opens from what is held when the network is gone"; $("sw").className = "ok"; })
+    .catch((e) => { $("sw").textContent = "no service worker: " + e.message; $("sw").className = "bad"; });
+} else { $("sw").textContent = "this browser has no service worker"; $("sw").className = "bad"; }
+
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  try {
+    const r = await hold({ fetch, caches, subtle: crypto.subtle, progress: (n, t) => say("checking " + n + " of " + t + "…") });
+    if (r.whole) say("held " + r.count + " files, every hash checked.", "ok");
+    else say(r.bad.length + " of " + r.count + " files did not match the list (" + r.bad.slice(0, 3).join(", ") + "). Nothing was replaced.", "bad");
+  } catch (e) { say(e.message, "bad"); }
+  finally { $("go").disabled = false; show(); }
+};
+show();
+</script>
+</body>
+</html>
