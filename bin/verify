@@ -19,7 +19,7 @@ import re
 import sys
 
 SKIP_ROOTS = {"anecdote.channel"}
-PAT = re.compile(r"""(?:from|import)\s*\(?\s*["']([^"']+)["']|(?:src|href)=["']([^"']+)["']""")
+PAT = re.compile(r"""(?<!["'\w$.])(?:from|import)\s*\(?\s*["']([^"']+)["']|(?:src|href)=["']([^"']+)["']""")
 
 
 def verify(out):
