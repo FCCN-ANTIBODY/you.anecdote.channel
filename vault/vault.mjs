@@ -32,6 +32,16 @@ export async function put(vault, name, value, note = "") {
   return { ...vault, entries: [...vault.entries.filter((e) => e.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+// RENAME: a name is a label beside the seal, never inside it (the age file holds only the value), so
+// renaming needs no gesture and changes no ciphertext. Refuses a name already taken.
+export function rename(vault, from, to) {
+  if (!NAME.test(to)) throw new Error("vault: a name is 1–64 of letters, digits, space . _ - /, starting with a letter or digit");
+  if (from === to) return vault;
+  if (!vault.entries.some((e) => e.name === from)) throw new Error("vault: no entry called " + from);
+  if (vault.entries.some((e) => e.name === to)) throw new Error("vault: " + to + " is already an entry");
+  return { ...vault, entries: vault.entries.map((e) => (e.name === from ? { ...e, name: to } : e)).sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
 export function remove(vault, name) {
   return { ...vault, entries: vault.entries.filter((e) => e.name !== name) };
 }
@@ -96,7 +106,7 @@ export async function release(identity, vault, picks, to) {
   return b64(await encrypt([to], te.encode(lines.join("\n") + "\n")));
 }
 
-// Which entry most likely answers NAME: CLOUDFLARE_API_TOKEN finds "discoverywritten.com api token".
+// Which entry most likely answers NAME: CLOUDFLARE_PAGES_TOKEN finds "discoverywritten.com pages token".
 export function guess(vault, name) {
   const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const want = flat(name).replace("cloudflare", "");

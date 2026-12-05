@@ -1,6 +1,6 @@
 // node vault/vault.test.mjs — seal, list, open, export, import, and refuse: the vault without the authenticator.
 import { encodeIdentity, recipientOf, mintAgeIdentity } from "../anecdote.channel/composer/age-mint.mjs";
-import { empty, put, remove, open, parse, merge, serialize, release, reveal, guess, shortcutLink } from "./vault.mjs";
+import { empty, put, remove, open, parse, merge, serialize, release, reveal, guess, shortcutLink, rename } from "./vault.mjs";
 import { decrypt } from "../anecdote.channel/composer/age-seal.mjs";
 let fails = 0; const ok = (c, m) => { if (!c) { console.error("FAIL: " + m); fails++; } else console.log("  ok: " + m); };
 const throws = async (f) => { try { await f(); return false; } catch { return true; } };
@@ -38,10 +38,10 @@ ok(await throws(() => put(v, "empty", "")), "an empty value is refused");
 // release: picked values, sealed as NAME=value lines to a one-time key that is not the vault's
 {
   const run = await mintAgeIdentity();
-  const r = await release(identity, v, [["CLOUDFLARE_API_TOKEN", "stripe/restricted"], ["R2", "r2/token"]], run.recipient);
+  const r = await release(identity, v, [["CLOUDFLARE_PAGES_TOKEN", "stripe/restricted"], ["R2", "r2/token"]], run.recipient);
   ok(!r.includes("rk_live_rotated") && atob(r).startsWith("age-encryption.org/v1"), "a release is an age file with no plaintext");
   const lines = new TextDecoder().decode(await decrypt(run.identity, Uint8Array.from(atob(r), (c) => c.charCodeAt(0))));
-  ok(lines === "CLOUDFLARE_API_TOKEN=rk_live_rotated\nR2=r2-secret-example\n", "the one-time key opens it as NAME=value lines");
+  ok(lines === "CLOUDFLARE_PAGES_TOKEN=rk_live_rotated\nR2=r2-secret-example\n", "the one-time key opens it as NAME=value lines");
   ok(await throws(() => decrypt(identity, Uint8Array.from(atob(r), (c) => c.charCodeAt(0)))), "the vault's own identity cannot open a release");
   ok(await throws(() => release(identity, v, [["lower", "r2/token"]], run.recipient)), "a name that is not a variable is refused");
   ok(await throws(() => release(identity, v, [["X", "r2/token"]], recipient)), "releasing to the vault's own recipient is refused");
@@ -51,19 +51,29 @@ ok(await throws(() => put(v, "empty", "")), "an empty value is refused");
 
 // reveal: the same picks, handed to the page the person is standing on (the frame's release op)
 {
-  const r = await reveal(identity, v, [["CLOUDFLARE_API_TOKEN", "stripe/restricted"]]);
-  ok(JSON.stringify(r) === JSON.stringify({ CLOUDFLARE_API_TOKEN: "rk_live_rotated" }), "reveal opens the picks as NAME -> value");
+  const r = await reveal(identity, v, [["CLOUDFLARE_PAGES_TOKEN", "stripe/restricted"]]);
+  ok(JSON.stringify(r) === JSON.stringify({ CLOUDFLARE_PAGES_TOKEN: "rk_live_rotated" }), "reveal opens the picks as NAME -> value");
   ok(await throws(() => reveal(identity, v, [])), "reveal with nothing picked is refused");
   ok(await throws(() => reveal(identity, v, [["X", "no/such"]])), "reveal of a missing entry is refused");
   ok(guess(v, "R2") === "r2/token", "guess finds the entry that names the variable");
 }
 
+// rename: the label moves, the seal does not
+{
+  const r = rename(v, "r2/token", "r2/pages token");
+  const was = v.entries.find((e) => e.name === "r2/token"), now = r.entries.find((e) => e.name === "r2/pages token");
+  ok(now && now.sealed === was.sealed && !r.entries.some((e) => e.name === "r2/token"), "rename moves the label and keeps the seal");
+  ok(await open(identity, now) === await open(identity, was), "a renamed entry still opens");
+  ok(await throws(() => rename(v, "r2/token", "stripe/restricted")), "renaming onto a taken name is refused");
+  ok(await throws(() => rename(v, "no/such", "x")), "renaming a missing entry is refused");
+}
+
 // shortcutLink: the revealed values, handed to a Shortcut on this phone
 {
-  const link = shortcutLink("Pages proof", { CLOUDFLARE_API_TOKEN: "a&b=c d", CLOUDFLARE_ACCOUNT_ID: "acct" });
+  const link = shortcutLink("Pages proof", { CLOUDFLARE_PAGES_TOKEN: "a&b=c d", CLOUDFLARE_ACCOUNT_ID: "acct" });
   const u = new URL(link);
   ok(u.protocol === "shortcuts:" && u.searchParams.get("name") === "Pages proof" && u.searchParams.get("input") === "text", "a shortcut link names the Shortcut and text input");
-  ok(JSON.parse(u.searchParams.get("text")).CLOUDFLARE_API_TOKEN === "a&b=c d", "values survive the link as JSON");
+  ok(JSON.parse(u.searchParams.get("text")).CLOUDFLARE_PAGES_TOKEN === "a&b=c d", "values survive the link as JSON");
   ok(await throws(() => shortcutLink("", { X: "1" })), "a Shortcut needs a name");
   ok(await throws(() => shortcutLink("a\nb", { X: "1" })), "a name with a control character is refused");
   ok(await throws(() => shortcutLink("ok", {})), "nothing to hand is refused");
