@@ -24,6 +24,9 @@
   .card { border: 1px solid rgba(127,127,127,.35); border-radius: .8rem; padding: .7rem .9rem; }
   button { font: inherit; padding: .55rem 1rem; border-radius: .6rem; cursor: pointer; margin: .45rem .35rem 0 0; }
   button.primary { font-weight: 600; }
+  select { font: inherit; padding: .3rem .4rem; border-radius: .4rem; max-width: 100%; }
+  #picks label { display: block; margin: .35rem 0 0; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
   input { font: inherit; padding: .4rem .5rem; border-radius: .4rem; width: 12rem; max-width: 100%; }
   .muted { opacity: .7; } .bad { color: #b42318; } .ok { color: #1a7f37; }
   [hidden] { display: none !important; }
@@ -33,6 +36,7 @@
 <div id="idle" class="muted"></div>
 <div id="ask" class="card" hidden>
   <div id="what"></div>
+  <div id="picks"></div>
   <div>
     <button id="use" class="primary">use my passkey</button>
     <button id="new">make a new one</button>
@@ -45,6 +49,7 @@
 import { derive, accounts, unb64u } from "../bottle/you-key.mjs";
 import { decrypt } from "../anecdote.channel/composer/age-seal.mjs";
 import { PROTOCOL, mayEmbed, checkRequest } from "./frame.mjs";
+import { parse as parseVault, reveal, guess } from "../vault/vault.mjs";
 
 const $ = (id) => document.getElementById(id);
 const say = (t, cls = "muted") => { $("status").className = cls; $("status").textContent = t; fit(); };
@@ -60,10 +65,29 @@ else if (!parentOrigin || !mayEmbed(parentOrigin, me)) { $("idle").className = "
 const reply = (to, id, body) => window.parent.postMessage({ protocol: PROTOCOL, id, ...body }, to);
 let pending = null;   // { origin, msg }
 
+function loadVault() {
+  try { return parseVault(localStorage.getItem("you.vault"), localStorage.getItem("you.vault.recipient")); } catch { return null; }
+}
+
 function ask(origin, msg) {
-  const w = $("what"); w.innerHTML = "";
+  const w = $("what"); w.innerHTML = ""; $("picks").innerHTML = ""; $("use").disabled = false;
   const site = new URL(origin).hostname;
-  w.append(domain(site), msg.op === "open" ? " wants to open something sealed to you. Confirm with your passkey for " : " wants you to confirm with your passkey for ", domain(me), ".");
+  const lead = msg.op === "open" ? " wants to open something sealed to you. Confirm with your passkey for "
+    : msg.op === "release" ? " asks for values from your vault. They go to that page only. Pick each one, then confirm with your passkey for "
+    : " wants you to confirm with your passkey for ";
+  w.append(domain(site), lead, domain(me), ".");
+  if (msg.op === "release") {
+    const vault = loadVault();
+    if (!vault || !vault.entries.length) { $("picks").append(Object.assign(document.createElement("div"), { className: "bad", textContent: "No vault on this device yet. Set it up at " + location.origin + "/vault/ first." })); $("use").disabled = true; }
+    else for (const name of msg.want) {
+      const label = document.createElement("label");
+      label.append(Object.assign(document.createElement("code"), { textContent: name }), " is ");
+      const sel = document.createElement("select"); sel.dataset.name = name;
+      for (const e of vault.entries) sel.append(Object.assign(document.createElement("option"), { value: e.name, textContent: e.name }));
+      sel.value = guess(vault, name);
+      label.append(sel); $("picks").append(label);
+    }
+  }
   if (msg.reason) w.append(Object.assign(document.createElement("div"), { className: "muted", textContent: String(msg.reason).slice(0, 140) }));
   $("idle").hidden = true; $("ask").hidden = false; say("");
 }
@@ -94,6 +118,7 @@ window.addEventListener("message", (ev) => {
 $("use").onclick = async () => {
   if (!pending) return;
   const { origin, msg } = pending;
+  if (msg.op === "release") return releaseTo(origin, msg);
   let d;
   try { d = await derive("age", msg.op === "prove" ? unb64u(msg.challenge) : null, { pick: true }); }
   catch (e) { say("No passkey answered. If you don't have one for " + me + " yet, tap “make a new one”.", "bad"); return; }
@@ -112,6 +137,23 @@ $("use").onclick = async () => {
   } catch (e) { reply(origin, msg.id, { ok: false, error: "could not open: " + e.message }); settle("This passkey can't open it: " + e.message, "bad"); }
   finally { d = null; }
 };
+
+// release: the vault opens at purpose "vault", and only with the passkey the vault is sealed to.
+async function releaseTo(origin, msg) {
+  const vault = loadVault();
+  if (!vault) { say("No vault on this device.", "bad"); return; }
+  const picks = [...document.querySelectorAll("#picks select[data-name]")].map((s) => [s.dataset.name, s.value]);
+  let d;
+  try { d = await derive("vault", null, { pick: true }); }
+  catch (e) { say("The gesture did not complete: " + e.message, "bad"); return; }
+  try {
+    if (d.recipient !== vault.recipient) throw new Error("that passkey does not open this vault");
+    const values = await reveal(d.identity, vault, picks);
+    reply(origin, msg.id, { ok: true, values });
+    settle("released " + picks.length + " value(s) to " + new URL(origin).hostname + ". Nothing was shown or kept here.", "ok");
+  } catch (e) { reply(origin, msg.id, { ok: false, error: "could not release: " + e.message }); settle(e.message, "bad"); }
+  finally { d = null; }
+}
 
 if (embedded && parentOrigin && mayEmbed(parentOrigin, me)) window.parent.postMessage({ protocol: PROTOCOL, op: "ready" }, parentOrigin);
 fit();

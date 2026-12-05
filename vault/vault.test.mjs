@@ -1,6 +1,6 @@
 // node vault/vault.test.mjs — seal, list, open, export, import, and refuse: the vault without the authenticator.
 import { encodeIdentity, recipientOf, mintAgeIdentity } from "../anecdote.channel/composer/age-mint.mjs";
-import { empty, put, remove, open, parse, merge, serialize, release } from "./vault.mjs";
+import { empty, put, remove, open, parse, merge, serialize, release, reveal, guess } from "./vault.mjs";
 import { decrypt } from "../anecdote.channel/composer/age-seal.mjs";
 let fails = 0; const ok = (c, m) => { if (!c) { console.error("FAIL: " + m); fails++; } else console.log("  ok: " + m); };
 const throws = async (f) => { try { await f(); return false; } catch { return true; } };
@@ -47,6 +47,15 @@ ok(await throws(() => put(v, "empty", "")), "an empty value is refused");
   ok(await throws(() => release(identity, v, [["X", "r2/token"]], recipient)), "releasing to the vault's own recipient is refused");
   const nl = await put(v, "two/lines", "a\nB=injected");
   ok(await throws(() => release(identity, nl, [["X", "two/lines"]], run.recipient)), "a value holding a newline is refused");
+}
+
+// reveal: the same picks, handed to the page the person is standing on (the frame's release op)
+{
+  const r = await reveal(identity, v, [["CLOUDFLARE_API_TOKEN", "stripe/restricted"]]);
+  ok(JSON.stringify(r) === JSON.stringify({ CLOUDFLARE_API_TOKEN: "rk_live_rotated" }), "reveal opens the picks as NAME -> value");
+  ok(await throws(() => reveal(identity, v, [])), "reveal with nothing picked is refused");
+  ok(await throws(() => reveal(identity, v, [["X", "no/such"]])), "reveal of a missing entry is refused");
+  ok(guess(v, "R2") === "r2/token", "guess finds the entry that names the variable");
 }
 
 if (fails) { console.error(`${fails} failed`); process.exit(1); } console.log("vault tests passed");
