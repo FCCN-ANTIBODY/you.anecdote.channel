@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<!-- dark/ — DARK MODE. Take a site's pristine bottle onto this phone: one git pack of the real commit,
+     shelved by the site's own deploy at /.well-known/bottle.json. Only those bytes are fetched, in
+     ranges that are kept as they land, at a steady pace for as long as it takes. Every object is
+     checked by its id, and a held bottle is replaced only by one that descends from it (dark.mjs). -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg">
+<title>you — dark mode</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 1rem 1rem 3rem; font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin-inline: auto; }
+  h1 { font-size: 1.4rem; margin: .2rem 0 .4rem; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+  dt { opacity: .65; } code, pre { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
+  pre { white-space: pre-wrap; word-break: break-word; max-height: 60vh; overflow: auto; padding: .6rem; border: 1px solid #8884; border-radius: .4rem; }
+  .muted { opacity: .7; } .ok { color: #1a7f37; } .bad { color: #b42318; }
+  button, select { font: inherit; padding: .55rem 1rem; margin: .3rem .3rem .3rem 0; border-radius: .5rem; }
+  ul { padding-left: 1.1rem; } li button { padding: 0; margin: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
+  img { max-width: 100%; }
+</style>
+<body>
+<h1>dark mode</h1>
+<p class="muted">The site's own source, as it was: one bottle, fetched as bytes, every object checked by its git id. A newer bottle is taken only if it descends from the one held here.</p>
+<label>from <select id="from"><option>https://discoverywritten.com</option></select></label>
+<dl>
+  <dt>shelved</dt><dd id="shelved" class="muted">…</dd>
+  <dt>held</dt><dd id="held" class="muted">…</dd>
+</dl>
+<button id="go">take the bottle</button> <button id="stop" hidden>stop</button> <button id="adopt" hidden>take it as the new base anyway</button>
+<p id="status" class="muted"></p>
+<section id="browse" hidden>
+<h2 style="font-size:1.1rem;margin-top:1.6rem">inside</h2>
+<p id="what" class="muted"></p>
+<div id="view"></div>
+<ul id="files"></ul>
+</section>
+
+<script type="module">
+import { fetchBottle, openBottle, holdBottle, heldBottle, SHELF } from "./dark.mjs";
+const $ = (id) => document.getElementById(id);
+const say = (t, c = "muted") => { $("status").className = c; $("status").textContent = t; };
+const asked = new URLSearchParams(location.search).get("from");   // another site's shelf: ?from=https://…
+if (asked && /^https?:\/\/[^/]+$/.test(asked)) $("from").prepend(Object.assign(document.createElement("option"), { textContent: asked, selected: true }));
+$("from").onchange = () => show();
+const from = () => $("from").value;
+const mb = (n) => (n / 1e6).toFixed(1) + " MB";
+
+async function show() {
+  try { const s = await (await fetch(from() + SHELF, { cache: "no-store" })).json(); $("shelved").textContent = s.commit.slice(0, 7) + ", " + mb(s.pack.bytes); $("shelved").className = ""; }
+  catch { $("shelved").textContent = "not reachable now"; $("shelved").className = "muted"; }
+  const h = await heldBottle({ caches, from: from() });
+  if (!h) { $("held").textContent = "nothing yet"; $("held").className = "muted"; $("browse").hidden = true; return; }
+  $("held").textContent = h.shelf.commit.slice(0, 7) + ", " + mb(h.pack.length); $("held").className = "ok";
+  browse(await openBottle(h.shelf, h.pack));
+}
+
+function browse(b) {
+  $("browse").hidden = false;
+  const when = (b.commit.committer || "").match(/ (\d+) [+-]\d{4}$/);
+  $("what").textContent = b.commit.id.slice(0, 12) + (when ? ", " + new Date(when[1] * 1000).toLocaleString() : "") + ": " + b.commit.message.trim().split("\n")[0] + " — " + b.files.size + " files";
+  $("files").replaceChildren(...[...b.files.keys()].sort().map((p) => {
+    const li = document.createElement("li"), bt = document.createElement("button");
+    bt.textContent = p; bt.onclick = () => view(p, b.files.get(p));
+    li.append(bt, " ", Object.assign(document.createElement("span"), { className: "muted", textContent: b.files.get(p).length.toLocaleString() + " bytes" }));
+    return li;
+  }));
+}
+function view(path, bytes) {
+  const v = $("view");
+  if (/\.(png|jpe?g|gif|webp|svg)$/i.test(path)) {
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(new Blob([bytes], { type: /\.svg$/i.test(path) ? "image/svg+xml" : "image/" + path.split(".").pop().replace("jpg", "jpeg") }));
+    v.replaceChildren(Object.assign(document.createElement("p"), { textContent: path }), img);
+  } else v.replaceChildren(Object.assign(document.createElement("p"), { textContent: path }), Object.assign(document.createElement("pre"), { textContent: new TextDecoder().decode(bytes) }));
+  v.scrollIntoView();
+}
+
+// An endurance run, like hold: fetchBottle never gives up on the network and never backs off. Coming
+// back to the front, or the network returning, drops the attempt in flight and starts again at once
+// from the ranges already kept.
+let run = null, pending = null;
+const kick = () => { if (run) { run.kicked = true; run.pass?.abort(); } };
+async function take() {
+  if (run) return;
+  run = { last: Date.now(), got: 0 };
+  $("go").disabled = true; $("stop").hidden = false; $("adopt").hidden = true; pending = null;
+  const watch = setInterval(() => { if (run && Date.now() - run.last > 60000 && !run.stalled) { run.stalled = true; say("stalled at " + mb(run.got) + ": nothing has landed for a minute. What landed is kept, and it keeps trying.", "bad"); } }, 5000);
+  try {
+    while (!run.stop) {
+      run.pass = new AbortController(); run.kicked = false;
+      try {
+        const got = await fetchBottle({ fetch, caches, subtle: crypto.subtle, from: from(), signal: run.pass.signal,
+          progress: ({ got, total, waiting }) => { if (got > run.got) { run.last = Date.now(); run.stalled = false; } run.got = got;
+            if (!run.stalled) say(mb(got) + " of " + mb(total) + (waiting ? ". The network is out; trying again every 2 s…" : "…")); } });
+        say("checking every object by its id…");
+        const b = await openBottle(got.shelf, got.pack);
+        try { await holdBottle({ caches, from: from(), ...got, objects: b.objects }); say("held " + got.shelf.commit.slice(0, 7) + ": " + b.files.size + " files, every object checked.", "ok"); }
+        catch (e) { say(e.message, "bad"); pending = { got, b }; $("adopt").hidden = false; }
+        break;
+      } catch (e) {
+        if (e.name === "AbortError") continue;
+        say(e.message, "bad"); if (!/come down again/.test(e.message)) break;
+      }
+    }
+    if (run.stop) say("stopped at " + mb(run.got) + ". What landed is kept; take it again to pick up from there.");
+  } finally { clearInterval(watch); run = null; $("go").disabled = false; $("stop").hidden = true; await show(); }
+}
+$("go").onclick = take;
+$("stop").onclick = () => { if (run) { run.stop = true; kick(); } };
+$("adopt").onclick = async () => {
+  if (!pending) return;
+  await holdBottle({ caches, from: from(), ...pending.got, objects: pending.b.objects, adopt: true });
+  say("held " + pending.got.shelf.commit.slice(0, 7) + " as the new base, by your choice.", "ok"); pending = null; $("adopt").hidden = true; await show();
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+addEventListener("online", kick);
+addEventListener("pageshow", (e) => { if (e.persisted) kick(); });
+show();
+</script>
+</body>
+</html>
