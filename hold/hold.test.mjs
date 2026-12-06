@@ -105,5 +105,7 @@ const { candidates } = createRequire(import.meta.url)("../sw.js");
 ok(JSON.stringify(candidates("/vault/")) === '["/vault/","/vault/index.html"]', "a folder falls back to its index.html");
 ok(JSON.stringify(candidates("/vault/release")) === '["/vault/release","/vault/release.html","/vault/release/index.html"]', "an extensionless path tries .html");
 ok(JSON.stringify(candidates("/a.mjs")) === '["/a.mjs"]', "a file is itself");
+const { NOTE } = createRequire(import.meta.url)("../sw.js");
+ok(/the held copy \(8d69067\)/.test(NOTE("8d69067")), "a page served from the held copy says so, with its version");
 
 if (fails) { console.error(fails + " failed"); process.exit(1); } console.log("hold tests passed");
