@@ -4,9 +4,9 @@
 // type, plus _headers and _redirects (read by Pages at deploy, never served, so they ride in the list).
 // hold() fetches that list and every file in it and checks each hash. A phone on bad wifi, with Safari
 // sent to the background mid-way, loses fetches all the time, so every file that checks is KEPT as it
-// lands, in the "you-holding" cache, and the next pass fetches only what is still missing (a file the
-// phone already holds with the same hash is never fetched again). Each fetch has a timeout and a few
-// tries. Only when every file of the list checks is the set moved into "you-held", which sw.js reads:
+// lands, in the "you-holding" cache, and only what is still missing is fetched again (a file the
+// phone already holds with the same hash is never fetched again). Each fetch has a timeout, and a lost
+// one is tried again at a steady pace for as long as it takes: no backoff, no giving up. Only when every file of the list checks is the set moved into "you-held", which sw.js reads:
 // what is held is whole, and progress is never thrown away.
 // held() reads it back and checks the hashes again, so what a deploy sends is what was verified.
 // Every dependency is passed in, so the same code runs in the page and in a test.
@@ -29,7 +29,9 @@ async function fetchBytes(fetch, path, ms, signal) {
   try {
     const r = await fetch(path, { cache: "no-store", signal: ctl.signal });
     if (!r.ok) throw new Error(path + ": " + r.status);
-    return new Uint8Array(await r.arrayBuffer());
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (signal?.aborted) throw stopped(signal);
+    return bytes;
   } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
 }
 
@@ -50,16 +52,26 @@ export async function holding({ caches }) {
   return { total: Object.keys(files).length, kept: Object.keys(files).filter((p) => keys.has(p)).length };
 }
 
-// progress({ kept, total }) after each file kept. Returns { whole, count, kept, missing, bad, stamp }:
-// missing are files the network did not deliver (run it again; it resumes), bad are files that
-// arrived and do not match the list (the site changed under us, or something is wrong).
-export async function hold({ fetch, caches, subtle, progress = () => {}, signal,
-  timeout = 30000, tries = 3, parallel = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  const listText = new TextDecoder().decode(await fetchBytes(fetch, LIST, timeout, signal).catch((e) => {
-    if (signal?.aborted) throw stopped(signal);
-    throw new Error("could not fetch the site's file list (" + e.message + ")");
-  }));
-  const list = JSON.parse(listText);
+// progress({ kept, total, waiting }) after each file kept, and with waiting: true while the network is
+// out. An endurance game: a fetch that fails or hangs is tried again, at a steady pace, for as long as
+// the page asks (abort the signal to stop). There is no backoff and no giving up on the network.
+// A file that ARRIVES and does not match the list is different: the list is read again (the site may
+// have been deployed mid-hold) and the hold carries on against the new one; if the list stands and the
+// same file keeps arriving wrong, hold returns { whole: false, bad: [{ path, want, got, bytes, wantBytes }] }
+// so the page can say exactly what came instead. Otherwise it returns { whole: true, count, stamp }.
+export async function hold(opts) {
+  const { fetch, caches, subtle, progress = () => {}, signal, timeout = 30000, parallel = 4, pause = 2000,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = opts;
+  let listText, list;
+  for (;;) {                                                     // the list, however long the network takes
+    try { listText = new TextDecoder().decode(await fetchBytes(fetch, LIST, timeout, signal)); list = JSON.parse(listText); break; }
+    catch (e) {
+      if (signal?.aborted) throw stopped(signal);
+      if (/: 404$/.test(e.message)) throw new Error("the site has no file list; it was not built by a node that writes one");
+      progress({ kept: 0, total: 0, waiting: true });
+      await sleep(pause);
+    }
+  }
   const paths = Object.keys(list.files || {});
   const total = paths.length;
   const stage = await caches.open(HOLDING), keep = await caches.open(HELD);
@@ -70,40 +82,46 @@ export async function hold({ fetch, caches, subtle, progress = () => {}, signal,
   }
   const put = (p, bytes) => stage.put(p, new Response(bytes, { headers: { "Content-Type": list.files[p].type } }));
 
-  const done = new Set(), todo = [];
+  const done = new Set();
   for (const p of paths) {
     const sha = list.files[p].sha256;
     if (await checked(stage, subtle, p, sha)) done.add(p);
     else {
       const prior = await checked(keep, subtle, p, sha);        // unchanged since the last hold
-      if (prior) { await put(p, prior); done.add(p); } else todo.push(p);
+      if (prior) { await put(p, prior); done.add(p); }
     }
   }
   progress({ kept: done.size, total });
 
-  const missing = [], bad = [];
-  const one = async (p) => {
-    let mismatch = false;
-    for (let i = 0; i < tries; i++) {
-      if (signal?.aborted) return;
-      try {
-        const bytes = await fetchBytes(fetch, p, timeout, signal);
-        if ((await sha256(subtle, bytes)) === list.files[p].sha256) {
-          await put(p, bytes); done.add(p); progress({ kept: done.size, total }); return;
-        }
-        mismatch = true;
-      } catch { mismatch = false; }
-      if (signal?.aborted) return;
-      if (i < tries - 1) await sleep(1000 * 2 ** i);
+  const wrong = new Map();                                       // path -> { got, bytes, n }
+  let relisted = false;
+  for (;;) {
+    const todo = paths.filter((p) => !done.has(p));
+    if (!todo.length) break;
+    let lost = 0, next = 0;
+    await Promise.all(Array.from({ length: Math.min(parallel, todo.length) }, async () => {
+      while (next < todo.length && !signal?.aborted) {
+        const p = todo[next++], want = list.files[p];
+        let bytes;
+        try { bytes = await fetchBytes(fetch, p, timeout, signal); } catch { lost++; continue; }
+        const got = await sha256(subtle, bytes);
+        if (got === want.sha256) { await put(p, bytes); done.add(p); wrong.delete(p); progress({ kept: done.size, total }); }
+        else { const w = wrong.get(p); wrong.set(p, { got, bytes: bytes.length, n: w && w.got === got ? w.n + 1 : 1 }); }
+      }
+    }));
+    if (signal?.aborted) throw stopped(signal);
+    if ([...wrong.values()].some((w) => w.n >= 2) && !relisted) {
+      relisted = true;                                           // has the site changed under us?
+      let now = null;
+      try { now = new TextDecoder().decode(await fetchBytes(fetch, LIST, timeout, signal)); } catch {}
+      if (signal?.aborted) throw stopped(signal);
+      if (now !== null && now !== listText) return hold(opts);   // a new deploy: hold that, keeping what matches
     }
-    (mismatch ? bad : missing).push(p);
-  };
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(parallel, todo.length) }, async () => {
-    while (next < todo.length && !signal?.aborted) await one(todo[next++]);
-  }));
-  if (signal?.aborted) throw stopped(signal);
-  if (missing.length || bad.length) return { whole: false, count: total, kept: done.size, missing, bad };
+    const stuck = [...wrong].filter(([, w]) => w.n >= 3);
+    if (stuck.length) return { whole: false, count: total, kept: done.size, bad: stuck.map(([path, w]) =>
+      ({ path, want: list.files[path].sha256, got: w.got, bytes: w.bytes, wantBytes: list.files[path].bytes })) };
+    if (lost) { progress({ kept: done.size, total, waiting: true }); await sleep(pause); }
+  }
 
   // Every file checks: move the set into what is held, the list last, then drop what it no longer has.
   for (const p of paths) await keep.put(p, (await stage.match(p)));
@@ -113,7 +131,7 @@ export async function hold({ fetch, caches, subtle, progress = () => {}, signal,
     if (p !== LIST && !(p in list.files)) await keep.delete(q);
   }
   await caches.delete(HOLDING);
-  return { whole: true, count: total, kept: total, missing: [], bad: [], stamp: await stampFrom(keep, list) };
+  return { whole: true, count: total, kept: total, bad: [], stamp: await stampFrom(keep, list) };
 }
 
 async function stampFrom(cache, list) {

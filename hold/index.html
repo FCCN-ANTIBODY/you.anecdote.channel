@@ -62,45 +62,48 @@ if ("serviceWorker" in navigator) {
     .catch((e) => { $("sw").textContent = "no service worker: " + e.message; $("sw").className = "bad"; });
 } else { $("sw").textContent = "this browser has no service worker"; $("sw").className = "bad"; }
 
-// HOLDING: passes until the set is whole. Each pass keeps what lands; when the page comes back to the
-// front or the network returns, the pass in flight is dropped (iOS may have frozen its fetches) and a
-// fresh one starts from what was kept. A minute with nothing new is called stalled, out loud.
-let run = null;
-const wait = (ms) => new Promise((ok) => { const t = setTimeout(ok, ms); run.wake = () => { clearTimeout(t); ok(); }; });
-const kick = () => { if (!run) return; run.kicked = true; run.pass?.abort(); run.wake?.(); };
+// HOLDING: an endurance run. hold() itself never gives up on the network: it tries what is missing
+// again every 2 s, as long as it takes, with no backoff. When the page comes back to the front or the
+// network returns, the run in flight is dropped (iOS may have frozen its fetches) and a fresh one starts
+// at once from what was kept. A minute with nothing new is called stalled, out loud, and it carries on.
+let run = null, watch;
+const kick = () => { if (run) { run.kicked = true; run.pass?.abort(); } };
+const kb = (n) => n.toLocaleString() + " bytes";
 async function holdUntilWhole() {
   if (run) return;
-  run = { last: Date.now(), kept: 0, total: 0, rest: 2000 };
+  run = { last: Date.now(), kept: 0, total: 0 };
   $("go").disabled = true; $("stop").hidden = false;
   say("fetching the file list…");
+  watch = setInterval(() => {
+    if (run && !run.stalled && Date.now() - run.last > 60000) { run.stalled = true; say("stalled at " + run.kept + " of " + (run.total || "?") + ": nothing has landed for a minute. Everything checked so far is kept, and it keeps trying.", "bad"); }
+  }, 5000);
   try {
-    while (run && !run.stop) {
-      run.pass = new AbortController();
+    while (!run.stop) {
+      run.pass = new AbortController(); run.kicked = false;
       try {
         const r = await hold({ fetch, caches, subtle: crypto.subtle, signal: run.pass.signal,
-          progress: ({ kept, total }) => { if (kept > run.kept) run.last = Date.now(); run.kept = kept; run.total = total; run.stalled = false; say("kept " + kept + " of " + total + ", each one checked…"); } });
+          progress: ({ kept, total, waiting }) => {
+            if (kept > run.kept) { run.last = Date.now(); run.stalled = false; }
+            run.kept = kept; run.total = total;
+            if (!run.stalled) say("kept " + kept + " of " + (total || "?") + (waiting ? ". The network is out; trying again every 2 s…" : ", each one checked…"));
+          } });
         if (r.whole) { say("held " + r.count + " files, every hash checked.", "ok"); break; }
-        if (r.bad.length) { say(r.bad.length + " files arrived but do not match the list (" + r.bad.slice(0, 3).join(", ") + "). The site may have changed while holding; tap hold again. What was held before is untouched.", "bad"); break; }
-        say("kept " + r.kept + " of " + r.count + ". The network dropped " + r.missing.length + "; trying again shortly…");
+        const b = r.bad[0];
+        say(b.path + " keeps arriving different from the list: " + kb(b.bytes) + " with sha256 " + b.got.slice(0, 12) + "…, where the list says " + kb(b.wantBytes) + " with " + b.want.slice(0, 12) + "…" + (r.bad.length > 1 ? " (and " + (r.bad.length - 1) + " more)" : "") + ". The list was read again and has not changed, so this is not the network. Everything else is kept; what was held before is untouched.", "bad");
+        break;
       } catch (e) {
-        if (e.name !== "AbortError") say(e.message + " Trying again shortly…", "bad");
+        if (e.name === "AbortError") continue;                    // kicked or stopped: the loop decides
+        say(e.message, "bad"); break;                             // not the network (hold rides that out)
       }
-      if (run.stop) break;
-      if (run.kicked) { run.kicked = false; continue; }
-      if (!document.hidden) { await wait(run.rest); run.rest = Math.min(run.rest * 2, 30000); }
-      else await wait(3600000);                                    // backgrounded: resume when back
     }
-    if (run?.stop) say("stopped at " + run.kept + " of " + run.total + ". What landed is kept; hold again to pick up from there.");
+    if (run.stop) say("stopped at " + run.kept + " of " + run.total + ". What landed is kept; hold again to pick up from there.");
   } finally { clearInterval(watch); run = null; $("go").disabled = false; $("go").textContent = "hold this site"; $("stop").hidden = true; await show(); }
 }
-let watch;
-$("go").onclick = () => { watch = setInterval(() => {
-  if (run && !run.stalled && run.total && Date.now() - run.last > 60000) { run.stalled = true; say("stalled at " + run.kept + " of " + run.total + ": nothing has landed for a minute. Everything checked so far is kept; it picks up when the network does.", "bad"); }
-}, 5000); holdUntilWhole(); };
+$("go").onclick = () => holdUntilWhole();
 $("stop").onclick = () => { if (run) { run.stop = true; kick(); } };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && run) { run.rest = 2000; kick(); } });
-addEventListener("online", () => { if (run) { run.rest = 2000; kick(); } });
-addEventListener("pageshow", (e) => { if (e.persisted && run) kick(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+addEventListener("online", kick);
+addEventListener("pageshow", (e) => { if (e.persisted) kick(); });
 
 // A hold that stopped part way (the tab was closed or reloaded) offers to carry on from what it kept.
 holding({ caches }).then((h) => { if (h && !run) { say("a hold stopped at " + h.kept + " of " + h.total + ". Tap hold to pick up from there."); $("go").textContent = "carry on holding"; } }).catch(() => {});
