@@ -28,7 +28,7 @@
   <dt>shelved</dt><dd id="shelved" class="muted">…</dd>
   <dt>held</dt><dd id="held" class="muted">…</dd>
 </dl>
-<button id="go">take the bottle</button> <button id="stop" hidden>stop</button> <button id="adopt" hidden>take it as the new base anyway</button>
+<button id="go">take the bottle</button> <button id="stop" hidden>stop</button>
 <p id="status" class="muted"></p>
 <section id="browse" hidden>
 <h2 style="font-size:1.1rem;margin-top:1.6rem">inside</h2>
@@ -80,12 +80,12 @@ function view(path, bytes) {
 // An endurance run, like hold: fetchBottle never gives up on the network and never backs off. Coming
 // back to the front, or the network returning, drops the attempt in flight and starts again at once
 // from the ranges already kept.
-let run = null, pending = null;
+let run = null;
 const kick = () => { if (run) { run.kicked = true; run.pass?.abort(); } };
 async function take() {
   if (run) return;
   run = { last: Date.now(), got: 0 };
-  $("go").disabled = true; $("stop").hidden = false; $("adopt").hidden = true; pending = null;
+  $("go").disabled = true; $("stop").hidden = false;
   const watch = setInterval(() => { if (run && Date.now() - run.last > 60000 && !run.stalled) { run.stalled = true; say("stalled at " + mb(run.got) + ": nothing has landed for a minute. What landed is kept, and it keeps trying.", "bad"); } }, 5000);
   try {
     while (!run.stop) {
@@ -97,7 +97,7 @@ async function take() {
         say("checking every object by its id…");
         const b = await openBottle(got.shelf, got.pack);
         try { await holdBottle({ caches, from: from(), ...got, objects: b.objects }); say("held " + got.shelf.commit.slice(0, 7) + ": " + b.files.size + " files, every object checked.", "ok"); }
-        catch (e) { say(e.message, "bad"); pending = { got, b }; $("adopt").hidden = false; }
+        catch (e) { say(e.message + " Trust is not broken from here: a new base needs the owner's own consent, not a tap.", "bad"); }
         break;
       } catch (e) {
         if (e.name === "AbortError") continue;
@@ -109,11 +109,6 @@ async function take() {
 }
 $("go").onclick = take;
 $("stop").onclick = () => { if (run) { run.stop = true; kick(); } };
-$("adopt").onclick = async () => {
-  if (!pending) return;
-  await holdBottle({ caches, from: from(), ...pending.got, objects: pending.b.objects, adopt: true });
-  say("held " + pending.got.shelf.commit.slice(0, 7) + " as the new base, by your choice.", "ok"); pending = null; $("adopt").hidden = true; await show();
-};
 document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
 addEventListener("online", kick);
 addEventListener("pageshow", (e) => { if (e.persisted) kick(); });

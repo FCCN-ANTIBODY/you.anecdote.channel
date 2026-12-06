@@ -144,11 +144,12 @@ export function descends(objects, newer, held) {
 }
 
 // Hold an opened bottle for `from`, and drop its landed ranges. The previous holding is replaced only by a
-// bottle that descends from it (or when `adopt` says this person chose a new base).
-export async function holdBottle({ caches, from, shelf, pack, objects, adopt = false }) {
+// bottle that descends from it. There is no inline way around that: breaking trust is not a tap. A new
+// base, if ever, comes by the owner's own signed consent (the .bottle/ rules, a later step), not from here.
+export async function holdBottle({ caches, from, shelf, pack, objects }) {
   const dark = await caches.open(DARK);
   const prior = await dark.match(key(from, "bottle.json"));
-  if (prior && !adopt) {
+  if (prior) {
     const was = JSON.parse(await prior.text());
     if (was.commit !== shelf.commit && !descends(objects, shelf.commit, was.commit))
       throw new Error("refused: " + shelf.commit.slice(0, 7) + " does not descend from the held " + was.commit.slice(0, 7) + ". The held bottle stays.");
