@@ -36,7 +36,7 @@ ok(h.files.size === 3 && new TextDecoder().decode(h.files.get("/vault/index.html
 const b = await site({ "/index.html": "<p>b", "/.well-known/trade-node.json": stamp });
 const bent = { ...b.served, "/index.html": "<p>tampered" };
 const r2 = await hold({ fetch: fetcher(bent), caches, subtle: crypto.subtle });
-ok(!r2.whole && r2.bad[0] === "/index.html", "a file that doesn't match its hash is named");
+ok(!r2.whole && r2.bad[0].path === "/index.html" && r2.bad[0].bytes === 11 && r2.bad[0].wantBytes === 4, "a file that keeps arriving wrong is named, with what came instead");
 ok((await held({ caches, subtle: crypto.subtle })).files.get("/index.html") && new TextDecoder().decode((await held({ caches, subtle: crypto.subtle })).files.get("/index.html").bytes) === "<p>a", "and the earlier held copy is untouched");
 
 const r3 = await hold({ fetch: fetcher(b.served), caches, subtle: crypto.subtle });
@@ -48,25 +48,39 @@ ok(threw && /not whole/.test(threw.message), "a held file that no longer matches
 threw = null; try { await held({ caches: fakeCaches(), subtle: crypto.subtle }); } catch (e) { threw = e; }
 ok(threw && /nothing is held/.test(threw.message), "nothing held says so");
 
-// RESUME: a network that drops files keeps what did land, and the next pass fetches only the rest.
+// ENDURE: a network that keeps dropping files is tried again at a steady pace until they land.
 const many = {}; for (let i = 0; i < 12; i++) many["/p" + i + ".html"] = "<p>" + i; many["/.well-known/trade-node.json"] = JSON.stringify({ commit: "c2", node: "n2" });
 const m = await site(many);
-const asked = [];
-let dropping = true;
-const flaky = async (p, o) => { asked.push(p); if (dropping && /p[5-9]|p1[01]/.test(p)) throw new TypeError("network lost"); return fetcher(m.served)(p, o); };
+const asked = [], pauses = [], seen = [];
+let drops = 0;
+const flaky = async (p, o) => { asked.push(p); if (/p[5-9]|p1[01]/.test(p) && drops++ < 30) throw new TypeError("network lost"); return fetcher(m.served)(p, o); };
 const c2 = fakeCaches();
-const r4 = await hold({ fetch: flaky, caches: c2, subtle: crypto.subtle });
-ok(!r4.whole && r4.missing.length === 7 && r4.kept === 6 && !r4.bad.length, "a dropped network leaves the hold missing files, not failed");
-ok(!c2.stores.get(HELD)?.has(LIST), "and nothing is marked held");
-const hp = await holding({ caches: c2 });
-ok(hp && hp.kept === 6 && hp.total === 13, "what was kept is reported for the next visit");
-dropping = false; asked.length = 0;
-const seen = [];
-const r5 = await hold({ fetch: flaky, caches: c2, subtle: crypto.subtle, progress: (x) => seen.push(x.kept) });
-ok(r5.whole && r5.stamp.commit === "c2", "the next pass completes the hold");
-ok(asked.filter((p) => p !== LIST).length === 7, "and fetches only the 7 that were missing");
-ok(seen[0] === 6 && seen.at(-1) === 13, "progress starts from what was kept");
+const r4 = await holdNow({ fetch: flaky, caches: c2, subtle: crypto.subtle, sleep: async (ms) => pauses.push(ms), progress: (x) => seen.push(x) });
+ok(r4.whole && r4.stamp.commit === "c2", "a dropping network still ends whole");
+ok(pauses.length >= 4 && pauses.every((ms) => ms === 2000), "every wait is the same 2 s: no backoff (" + pauses.length + " waits)");
+ok(seen.some((x) => x.waiting) && seen.at(-1).kept === 13, "progress says when it is waiting, and ends at 13 of 13");
 ok(!c2.stores.has(HOLDING) && (await holding({ caches: c2 })) === null, "a finished hold clears what it was keeping");
+
+// RESUME: a hold stopped part way keeps what landed, and the next one fetches only the rest.
+const ctlR = new AbortController(), cR = fakeCaches();
+let n = 0;
+try { await hold({ fetch: async (p, o) => { if (p !== LIST && ++n === 7) ctlR.abort(); return fetcher(m.served)(p, o); }, caches: cR, subtle: crypto.subtle, signal: ctlR.signal, parallel: 1 }); } catch {}
+const hp = await holding({ caches: cR });
+ok(hp && hp.kept === 6 && hp.total === 13, "a stopped hold reports what it kept for the next visit");
+asked.length = 0;
+const r5 = await hold({ fetch: async (p, o) => { asked.push(p); return fetcher(m.served)(p, o); }, caches: cR, subtle: crypto.subtle });
+ok(r5.whole && asked.filter((p) => p !== LIST).length === 7, "the next hold fetches only the 7 it did not have");
+
+// TRUNCATED: a body cut short once (bad wifi) is just fetched again.
+let cut = 0;
+const r8 = await hold({ fetch: async (p, o) => p === "/p1.html" && cut++ === 0 ? new Response("<p") : fetcher(m.served)(p, o), caches: fakeCaches(), subtle: crypto.subtle });
+ok(r8.whole && cut === 2, "a body cut short is fetched again and lands");
+
+// REDEPLOYED: a file that arrives wrong because the site changed mid-hold: re-read the list, hold the new site.
+const m3 = await site({ ...many, "/p0.html": "<p>redeployed" });
+let listReads = 0;
+const r9 = await hold({ fetch: async (p, o) => { if (p === LIST && listReads++ === 0) return new Response(m.served[LIST]); return fetcher(m3.served)(p, o); }, caches: fakeCaches(), subtle: crypto.subtle });
+ok(r9.whole && listReads === 3, "a site redeployed mid-hold is noticed and the new one is held");
 
 // UPDATE: holding a newer site fetches only the files that changed.
 const m2 = await site({ ...many, "/p3.html": "<p>new" });
@@ -78,7 +92,7 @@ ok(r6.whole && asked.length === 2 && asked.includes("/p3.html"), "a newer site f
 let hung = 0;
 const hangs = async (p, o) => { if (p === "/p2.html" && hung++ === 0) return new Promise((_, no) => o.signal.addEventListener("abort", () => no(new Error("aborted")))); return fetcher(m.served)(p, o); };
 const r7 = await hold({ fetch: hangs, caches: fakeCaches(), subtle: crypto.subtle, timeout: 50 });
-ok(r7.whole && hung === 2, "a hung fetch times out and the retry lands");
+ok(r7.whole && hung === 2, "a hung fetch times out and is tried again");
 
 // STOP: aborting a pass throws AbortError and keeps what landed.
 const ctl = new AbortController(), c3 = fakeCaches();
