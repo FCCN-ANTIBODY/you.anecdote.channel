@@ -10,10 +10,11 @@
 // says it carries must be there, under the id its parent names. Then it is held, by commit.
 //
 // The leash: a held bottle is the known-good source. A newer one is only taken forward when its commit
-// descends from the held one (bottle.pack carries recent commit objects for exactly this check). The
-// rules a held bottle carries in .bottle/ will gate it further; that is the next step, not this file.
+// descends from the held one (bottle.pack carries recent commit objects for exactly this check) and the
+// held bottle's one owner stays, or hands over by its own signature (goblin.mjs).
 // Every dependency is passed in, so the same code runs in the page and in a test.
 
+import { judge } from "./goblin.mjs";
 import { readPack } from "../anecdote.channel/git-enough/unpack.mjs";
 import { parseCommit, parseTree } from "../anecdote.channel/git-enough/read.mjs";
 
@@ -114,20 +115,20 @@ export async function openBottle(shelf, pack, { inflate } = {}) {
   const commit = parseCommit(need(shelf.commit, "commit", "its commit"));
   if (commit.tree !== shelf.tree) throw new Error("the bottle's commit names a different tree than its shelf says");
   const root = parseTree(need(commit.tree, "tree", "its root tree"));
-  const files = new Map();
+  const files = new Map(), rules = new Map();
   const walk = (oid, at, keep) => {
     for (const e of parseTree(need(oid, "tree", at || "a folder"))) {
       const path = at + "/" + e.name;
       if (e.mode === "40000") walk(e.oid, path, keep);
       else if (e.mode === "160000") continue;                         // a submodule: not carried
-      else { const b = need(e.oid, "blob", path); if (keep) files.set(path.slice(keep.length), b); }
+      else { const b = need(e.oid, "blob", path); if (keep) files.set(path.slice(keep.length), b); else rules.set(path, b); }
     }
   };
   for (const name of shelf.carries || [shelf.site]) {
     const e = root.find((x) => x.name === name);
     if (e) walk(e.oid, "/" + name, name === shelf.site ? "/" + name : null);
   }
-  return { commit: { id: shelf.commit, ...commit }, files, objects };
+  return { commit: { id: shelf.commit, ...commit }, files, rules, objects };
 }
 
 // Does commit `newer` descend from `held`? Walks the parents the pack carries.
@@ -143,21 +144,28 @@ export function descends(objects, newer, held) {
   return false;
 }
 
-// Hold an opened bottle for `from`, and drop its landed ranges. The previous holding is replaced only by a
-// bottle that descends from it. There is no inline way around that: breaking trust is not a tap. A new
-// base, if ever, comes by the owner's own signed consent (the .bottle/ rules, a later step), not from here.
-export async function holdBottle({ caches, from, shelf, pack, objects }) {
+// Hold an opened bottle (openBottle's result plus its shelf and pack) for `from`, and drop its landed
+// ranges. The held bottle's rules judge it first (goblin.mjs): it must descend from the held commit and
+// keep the held owner, or carry that owner's own handover. There is no inline way around that: breaking
+// trust is not a tap.
+export async function holdBottle({ caches, from, shelf, pack, opened }) {
   const dark = await caches.open(DARK);
   const prior = await dark.match(key(from, "bottle.json"));
-  if (prior) {
-    const was = JSON.parse(await prior.text());
-    if (was.commit !== shelf.commit && !descends(objects, shelf.commit, was.commit))
-      throw new Error("refused: " + shelf.commit.slice(0, 7) + " does not descend from the held " + was.commit.slice(0, 7) + ". The held bottle stays.");
-  }
+  const ownedBy = await dark.match(key(from, "owner.json"));
+  const held = prior ? { commit: JSON.parse(await prior.text()).commit, owner: ownedBy ? JSON.parse(await ownedBy.text()) : null } : null;
+  const owner = await judge(held, opened);
   await dark.put(key(from, "bottle.pack"), new Response(pack));
   await dark.put(key(from, "bottle.json"), new Response(JSON.stringify(shelf)));
+  if (owner) await dark.put(key(from, "owner.json"), new Response(JSON.stringify(owner)));
   const land = await caches.open(LANDING);
   for (const q of await land.keys()) if (q.url.startsWith(key(from, ""))) await land.delete(q);
+  return { owner };
+}
+
+// Who owns what is held for `from`, or null.
+export async function heldOwner({ caches, from }) {
+  const r = await (await caches.open(DARK)).match(key(from, "owner.json"));
+  return r ? JSON.parse(await r.text()) : null;
 }
 
 // What is held for `from`: { shelf, pack } or null.

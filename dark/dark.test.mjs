@@ -99,13 +99,13 @@ ok(threw && /sha256/.test(threw.message), "a bottle that does not match its shel
 
 // Held, and the leash: a bottle that does not descend from the held one is refused.
 const c7 = fakeCaches();
-await holdBottle({ caches: c7, from: FROM, ...got, objects: opened.objects });
+await holdBottle({ caches: c7, from: FROM, ...got, opened });
 ok((await heldBottle({ caches: c7, from: FROM })).shelf.commit === b.commit, "the bottle is held by commit");
 git("checkout", "-q", "--orphan", "other"); git("commit", "-q", "-m", "a takeover with no past");
 const evil = bottle(CHUNK * 4), evilShelf = { ...shelf, commit: evil.commit, tree: evil.tree, pack: { bytes: evil.pack.length, sha256: await hex(evil.pack), parts: evil.parts } };
 const e = await fetchBottle({ ...base, fetch: server({ served: evil.served, shelfOf: evilShelf }).fetch, caches: c7 });
 const eo = await openBottle(e.shelf, e.pack);
-threw = null; try { await holdBottle({ caches: c7, from: FROM, ...e, objects: eo.objects }); } catch (x) { threw = x; }
+threw = null; try { await holdBottle({ caches: c7, from: FROM, ...e, opened: eo }); } catch (x) { threw = x; }
 ok(threw && /does not descend/.test(threw.message) && (await heldBottle({ caches: c7, from: FROM })).shelf.commit === b.commit, "a bottle with no line to the held one is refused, and the held one stays");
 
 if (fails) { console.error(fails + " failed"); process.exit(1); } console.log("dark tests passed");

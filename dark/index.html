@@ -30,6 +30,16 @@
 </dl>
 <button id="go">take the bottle</button> <button id="stop" hidden>stop</button>
 <p id="status" class="muted"></p>
+<section id="goblin">
+<h2 style="font-size:1.1rem;margin-top:1.6rem">the goblin</h2>
+<p class="muted">One owner: authority must pass authority. A held bottle names its owner's passkey in <code>.bottle/owner.json</code>; a newer bottle must keep that owner, or carry the held owner's own signed handover. Staff passkeys work under the owner and cannot become it.</p>
+<dl><dt>owner</dt><dd id="owner" class="muted">…</dd></dl>
+<label>passkey <select id="acct"></select></label><br>
+<button id="claim">sign owner.json with it</button>
+<button id="hand">hand ownership to the owner.json below</button>
+<textarea id="stmt" rows="6" style="width:100%;font:12px ui-monospace,Menlo,monospace" placeholder="the statement appears here; for a handover, paste the new owner's owner.json first"></textarea>
+<p id="gstatus" class="muted"></p>
+</section>
 <section id="browse" hidden>
 <h2 style="font-size:1.1rem;margin-top:1.6rem">inside</h2>
 <p id="what" class="muted"></p>
@@ -38,7 +48,9 @@
 </section>
 
 <script type="module">
-import { fetchBottle, openBottle, holdBottle, heldBottle, SHELF } from "./dark.mjs";
+import { fetchBottle, openBottle, holdBottle, heldBottle, heldOwner, SHELF } from "./dark.mjs";
+import { ownerStatement, handoverStatement, ownerChallenge, handoverChallenge, fingerprint, checkOwner } from "./goblin.mjs";
+import { accounts, derive } from "../bottle/you-key.mjs";
 const $ = (id) => document.getElementById(id);
 const say = (t, c = "muted") => { $("status").className = c; $("status").textContent = t; };
 const asked = new URLSearchParams(location.search).get("from");   // another site's shelf: ?from=https://…
@@ -50,6 +62,9 @@ const mb = (n) => (n / 1e6).toFixed(1) + " MB";
 async function show() {
   try { const s = await (await fetch(from() + SHELF, { cache: "no-store" })).json(); $("shelved").textContent = s.commit.slice(0, 7) + ", " + mb(s.pack.bytes); $("shelved").className = ""; }
   catch { $("shelved").textContent = "not reachable now"; $("shelved").className = "muted"; }
+  const o = await heldOwner({ caches, from: from() });
+  $("owner").textContent = o ? o.fingerprint.slice(0, 16) + "… (" + (accounts().find((a) => a.credId === o.credId)?.label || "a passkey not on this device") + ")" : "none pinned yet: the first bottle that names one pins it";
+  $("owner").className = o ? "ok" : "muted";
   const h = await heldBottle({ caches, from: from() });
   if (!h) { $("held").textContent = "nothing yet"; $("held").className = "muted"; $("browse").hidden = true; return; }
   $("held").textContent = h.shelf.commit.slice(0, 7) + ", " + mb(h.pack.length); $("held").className = "ok";
@@ -96,7 +111,7 @@ async function take() {
             if (!run.stalled) say(mb(got) + " of " + mb(total) + (waiting ? ". The network is out; trying again every 2 s…" : "…")); } });
         say("checking every object by its id…");
         const b = await openBottle(got.shelf, got.pack);
-        try { await holdBottle({ caches, from: from(), ...got, objects: b.objects }); say("held " + got.shelf.commit.slice(0, 7) + ": " + b.files.size + " files, every object checked.", "ok"); }
+        try { await holdBottle({ caches, from: from(), ...got, opened: b }); say("held " + got.shelf.commit.slice(0, 7) + ": " + b.files.size + " files, every object checked.", "ok"); }
         catch (e) { say(e.message + " Trust is not broken from here: a new base needs the owner's own consent, not a tap.", "bad"); }
         break;
       } catch (e) {
@@ -109,6 +124,40 @@ async function take() {
 }
 $("go").onclick = take;
 $("stop").onclick = () => { if (run) { run.stop = true; kick(); } };
+// THE GOBLIN'S PAPERS. Made here, with the passkey's own signature; committed to the site by a person,
+// through GitHub, like any other change. Nothing here changes what this phone holds.
+const gsay = (t, c = "muted") => { $("gstatus").className = c; $("gstatus").textContent = t; };
+for (const a of accounts().filter((a) => a.spki)) $("acct").append(Object.assign(document.createElement("option"), { value: a.credId, textContent: a.label }));
+if (!$("acct").options.length) { $("acct").append(new Option("no passkey made on this device here (make one at /account/)", "")); $("claim").disabled = $("hand").disabled = true; }
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const repo = () => from() === "https://discoverywritten.com" ? "DiscoveryWritten/discoverywritten.com" : null;
+function offer(name, text) {
+  $("stmt").value = text;
+  const r = repo();
+  if (!r) { gsay("signed. Commit it to the site's repository as " + name + ".", "ok"); return; }
+  const a = Object.assign(document.createElement("a"), { textContent: "add " + name + " on GitHub", href: "https://github.com/" + r + "/new/main?filename=" + encodeURIComponent(name) + "&value=" + encodeURIComponent(text) });
+  $("gstatus").className = "ok"; $("gstatus").replaceChildren("signed. ", a, " — it goes in by a pull request, like any change.");
+}
+$("claim").onclick = async () => {
+  const a = accounts().find((x) => x.credId === $("acct").value);
+  try {
+    const fp = await fingerprint(a.spki);
+    const { assertion } = await derive("age", unb64u(await ownerChallenge(location.origin, fp)), { credId: a.credId });
+    offer(".bottle/owner.json", JSON.stringify(await checkOwner(await ownerStatement({ origin: location.origin, credId: a.credId, spki: a.spki, alg: a.alg, assertion })), null, 1) + "\n");
+  } catch (e) { gsay(e.message, "bad"); }
+};
+$("hand").onclick = async () => {
+  try {
+    const held = await heldOwner({ caches, from: from() });
+    if (!held) throw new Error("no owner is pinned here yet, so there is nothing to hand over");
+    if ($("acct").value !== held.credId) throw new Error("only the held owner's passkey can hand ownership over; pick it above");
+    const to = await checkOwner(JSON.parse($("stmt").value));
+    const { assertion } = await derive("age", unb64u(await handoverChallenge(held.origin, held.fingerprint, to.fingerprint)), { credId: held.credId });
+    offer(".bottle/handover.json", JSON.stringify(await handoverStatement({ origin: held.origin, from: held, to, assertion }), null, 1) + "\n");
+    $("gstatus").append(" Commit the new owner's owner.json with it, in the same change.");
+  } catch (e) { gsay(e.message, "bad"); }
+};
+
 document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
 addEventListener("online", kick);
 addEventListener("pageshow", (e) => { if (e.persisted) kick(); });
