@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="en">
 <!-- hold/ — KEEP THIS SITE ON THIS PHONE. Fetches the node's file list and every file in it, checks
-     each sha256, and keeps the set only if all of it checks (hold.mjs). With it held, the site opens
+     each sha256, keeps each file that checks as it lands, and marks the set held only when all of it
+     checks (hold.mjs). Bad wifi or a trip to another app never loses what landed: the hold picks up
+     where it stopped, on its own, when the page is back in front or the network returns. With it held, the site opens
      with no network (sw.js), and a deploy from this phone sends exactly what is held. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,7 +26,7 @@
   <dt>held</dt><dd id="held" class="muted">…</dd>
   <dt>offline</dt><dd id="sw" class="muted">…</dd>
 </dl>
-<button id="go">hold this site</button>
+<button id="go">hold this site</button> <button id="stop" hidden>stop</button>
 <p id="status" class="muted"></p>
 <section id="dep">
 <h2 style="font-size:1.1rem;margin-top:1.6rem">deploy what is held</h2>
@@ -39,7 +41,7 @@
 <p class="muted">Safari may clear a site's storage after weeks unused; added to the Home Screen, it keeps it.</p>
 
 <script type="module">
-import { hold, held } from "./hold.mjs";
+import { hold, held, holding } from "./hold.mjs";
 import { pack } from "./deploy.mjs";
 import { derive } from "../bottle/you-key.mjs";
 import { parse, reveal } from "../vault/vault.mjs";
@@ -60,15 +62,48 @@ if ("serviceWorker" in navigator) {
     .catch((e) => { $("sw").textContent = "no service worker: " + e.message; $("sw").className = "bad"; });
 } else { $("sw").textContent = "this browser has no service worker"; $("sw").className = "bad"; }
 
-$("go").onclick = async () => {
-  $("go").disabled = true;
+// HOLDING: passes until the set is whole. Each pass keeps what lands; when the page comes back to the
+// front or the network returns, the pass in flight is dropped (iOS may have frozen its fetches) and a
+// fresh one starts from what was kept. A minute with nothing new is called stalled, out loud.
+let run = null;
+const wait = (ms) => new Promise((ok) => { const t = setTimeout(ok, ms); run.wake = () => { clearTimeout(t); ok(); }; });
+const kick = () => { if (!run) return; run.kicked = true; run.pass?.abort(); run.wake?.(); };
+async function holdUntilWhole() {
+  if (run) return;
+  run = { last: Date.now(), kept: 0, total: 0, rest: 2000 };
+  $("go").disabled = true; $("stop").hidden = false;
+  say("fetching the file list…");
   try {
-    const r = await hold({ fetch, caches, subtle: crypto.subtle, progress: (n, t) => say("checking " + n + " of " + t + "…") });
-    if (r.whole) say("held " + r.count + " files, every hash checked.", "ok");
-    else say(r.bad.length + " of " + r.count + " files did not match the list (" + r.bad.slice(0, 3).join(", ") + "). Nothing was replaced.", "bad");
-  } catch (e) { say(e.message, "bad"); }
-  finally { $("go").disabled = false; await show(); }
-};
+    while (run && !run.stop) {
+      run.pass = new AbortController();
+      try {
+        const r = await hold({ fetch, caches, subtle: crypto.subtle, signal: run.pass.signal,
+          progress: ({ kept, total }) => { if (kept > run.kept) run.last = Date.now(); run.kept = kept; run.total = total; run.stalled = false; say("kept " + kept + " of " + total + ", each one checked…"); } });
+        if (r.whole) { say("held " + r.count + " files, every hash checked.", "ok"); break; }
+        if (r.bad.length) { say(r.bad.length + " files arrived but do not match the list (" + r.bad.slice(0, 3).join(", ") + "). The site may have changed while holding; tap hold again. What was held before is untouched.", "bad"); break; }
+        say("kept " + r.kept + " of " + r.count + ". The network dropped " + r.missing.length + "; trying again shortly…");
+      } catch (e) {
+        if (e.name !== "AbortError") say(e.message + " Trying again shortly…", "bad");
+      }
+      if (run.stop) break;
+      if (run.kicked) { run.kicked = false; continue; }
+      if (!document.hidden) { await wait(run.rest); run.rest = Math.min(run.rest * 2, 30000); }
+      else await wait(3600000);                                    // backgrounded: resume when back
+    }
+    if (run?.stop) say("stopped at " + run.kept + " of " + run.total + ". What landed is kept; hold again to pick up from there.");
+  } finally { clearInterval(watch); run = null; $("go").disabled = false; $("go").textContent = "hold this site"; $("stop").hidden = true; await show(); }
+}
+let watch;
+$("go").onclick = () => { watch = setInterval(() => {
+  if (run && !run.stalled && run.total && Date.now() - run.last > 60000) { run.stalled = true; say("stalled at " + run.kept + " of " + run.total + ": nothing has landed for a minute. Everything checked so far is kept; it picks up when the network does.", "bad"); }
+}, 5000); holdUntilWhole(); };
+$("stop").onclick = () => { if (run) { run.stop = true; kick(); } };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && run) { run.rest = 2000; kick(); } });
+addEventListener("online", () => { if (run) { run.rest = 2000; kick(); } });
+addEventListener("pageshow", (e) => { if (e.persisted && run) kick(); });
+
+// A hold that stopped part way (the tab was closed or reloaded) offers to carry on from what it kept.
+holding({ caches }).then((h) => { if (h && !run) { say("a hold stopped at " + h.kept + " of " + h.total + ". Tap hold to pick up from there."); $("go").textContent = "carry on holding"; } }).catch(() => {});
 show();
 
 // DEPLOY: pick the vault entries, make the gesture, build the package from what is held, hand it over.
