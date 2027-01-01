@@ -1,13 +1,4 @@
-// vault/vault.mjs — the backstage vault: named values sealed to one age recipient, opened one at a time.
-//
-// The vault keeps NO plaintext and NO identity. An entry is { name, note, recipient, sealed, at }, where
-// `sealed` is a real age v1 file (base64) addressed to `recipient` — the public half of the identity the
-// passkey derives at purpose "vault" (bottle/you-key.mjs). Adding a value needs only that public half, so
-// it needs no gesture; opening one needs the identity, so it always does.
-//
-// Because every entry is ciphertext, the whole vault can be exported as one JSON file and kept anywhere —
-// this phone's storage, the node's repository, a backup drive. Without the passkey it opens nothing.
-// What it DOES leak, and says so: the names, the notes, the sizes, and when each was sealed.
+// the backstage vault: named values sealed to one age recipient, opened one at a time.
 
 import { encrypt, decrypt } from "../anecdote.channel/composer/age-seal.mjs";
 
@@ -32,8 +23,7 @@ export async function put(vault, name, value, note = "") {
   return { ...vault, entries: [...vault.entries.filter((e) => e.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
-// RENAME: a name is a label beside the seal, never inside it (the age file holds only the value), so
-// renaming needs no gesture and changes no ciphertext. Refuses a name already taken.
+// RENAME: a name is a label beside the seal, never inside it (the age file holds only the value).
 export function rename(vault, from, to) {
   if (!NAME.test(to)) throw new Error("vault: a name is 1–64 of letters, digits, space . _ - /, starting with a letter or digit");
   if (from === to) return vault;
@@ -74,10 +64,7 @@ export function merge(vault, other) {
 
 export const serialize = (vault) => JSON.stringify(vault, null, 2) + "\n";
 
-// REVEAL: open a few picked entries as NAME -> value, for a page the person is standing on (the frame's
-// "release" op hands this to an embedding page on this domain, right after the gesture). `picks` is
-// [[NAME, entryName], ...]. NAME is an environment-variable name; a value may not hold a newline, so it
-// can always be written out as one NAME=value line without forging extra variables.
+// REVEAL: open a few picked entries as NAME -> value.
 const VAR = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const isVarName = (s) => typeof s === "string" && VAR.test(s);
 export async function reveal(identity, vault, picks) {
@@ -94,10 +81,7 @@ export async function reveal(identity, vault, picks) {
   return out;
 }
 
-// RELEASE: hand a few values to a one-time key that is not yours, without them ever resting in the
-// clear anywhere. The other side mints an age keypair that lives only as long as it does and shows its
-// recipient; this reveals each pick and seals all of them, as `NAME=value` lines, to that recipient
-// alone. Returns the age file as base64.
+// RELEASE: hand a few values to a one-time key that is not yours, without them ever resting in the clear anywhere.
 export async function release(identity, vault, picks, to) {
   if (!RECIPIENT.test(to)) throw new Error("vault: release needs an age recipient (age1…)");
   if (to === vault.recipient) throw new Error("vault: that is this vault's own recipient, not a one-time key");
@@ -113,9 +97,7 @@ export function guess(vault, name) {
   return (vault.entries.find((e) => flat(e.name).includes(want)) || vault.entries[0] || {}).name || null;
 }
 
-// TO A SHORTCUT: revealed values as a shortcuts:// link that runs the person's named Shortcut on this
-// phone with them as its text input, one JSON object. iOS hands it to the Shortcuts app; nothing goes
-// over the network and nothing touches the clipboard. Only a Shortcut the person made can answer it.
+// TO A SHORTCUT: revealed values as a shortcuts:// link that runs the person's named Shortcut on this phone…
 export function shortcutLink(name, values) {
   if (typeof name !== "string" || !name.trim() || name.length > 64 || /[\u0000-\u001f]/.test(name))
     throw new Error("vault: a Shortcut name is 1–64 printable characters");

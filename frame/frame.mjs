@@ -1,29 +1,8 @@
-// frame/frame.mjs — the rules of the embedded gesture, kept apart from the page so they can be tested.
-//
-// WHO MAY EMBED. Pages on this control point's OWN domain, and nothing else: the apex and its other
-// subdomains (the helm's services). `you.discoverywritten.com` answers discoverywritten.com and
-// *.discoverywritten.com. There is no list to keep -- the domain is the rule, and every site that runs
-// its own `you.<apex>` gets the same rule for itself. The node should also send, for /frame/*,
-//   Content-Security-Policy: frame-ancestors https://<apex> https://*.<apex>
-// so no page outside the domain can even display it; the check here is the second lock.
-//
-// WHAT A PAGE GETS. A passkey here is a device account: anyone makes as many as they like, and the site
-// never learns who is behind one. The gesture yields:
-//   hello   → { rpId }                                              no gesture
-//   prove   → { account, recipient, proof }  a signature over the page's challenge   gesture
-//   open    → { account, plaintext }  an age file sealed to that account's recipient  gesture
-//   release → { values: { NAME: value } }  entries from this device's vault, picked by the person  gesture
-// `release` is for the person's own tools on this domain (a deploy page that talks to Cloudflare): the
-// frame names the asking site, the person picks which vault entry answers each NAME, and the values go
-// to that page only, held in its memory for the run. Nothing is sealed to a one-time key, because the
-// person asking and the person holding the vault are the same person, on the same phone.
-// `proof` is checked with frame/verify.mjs against the account's public key: that is what lets the site
-// (or the station) dispatch work on it. The identity itself never leaves the frame.
+// the rules of the embedded gesture, kept apart from the page so they can be tested.
 export const PROTOCOL = "you.frame/v2";
 export const OPS = ["hello", "prove", "open", "release"];
 
-// The domain this control point serves: its own host minus the first label. `you.discoverywritten.com`
-// → `discoverywritten.com`. A bare host (no dot), such as `localhost`, is its own apex.
+// The domain this control point serves: its own host minus the first label.
 export function apexOf(host) {
   const parts = String(host).toLowerCase().split(".");
   return parts.length > 2 ? parts.slice(1).join(".") : parts.length === 2 && parts[1] === "localhost" ? "localhost" : parts.join(".");

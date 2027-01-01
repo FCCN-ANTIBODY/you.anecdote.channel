@@ -1,5 +1,4 @@
-// node frame/frame.test.mjs — who may embed, which requests are well formed, and the proof check against a
-// software authenticator that signs exactly the way a passkey does.
+// node frame/frame.test.mjs — who may embed.
 import { apexOf, mayEmbed, checkRequest, PROTOCOL } from "./frame.mjs";
 import { verifyProof, derToRaw, workChallenge } from "./verify.mjs";
 let fails = 0; const ok = (c, m) => { if (!c) { console.error("FAIL: " + m); fails++; } else console.log("  ok: " + m); };

@@ -1,5 +1,4 @@
-// node bottle/gif.test.mjs — the codec round-trips arbitrary two-colour frames, including the LZW edge cases
-// (a run that fills the table, KwKwK, a clear mid-stream).
+// node bottle/gif.test.mjs — the codec round-trips arbitrary two-colour frames, including the LZW edge cases.
 import { encodeGif, decodeGif } from "./gif.mjs";
 let fails = 0; const ok = (c, m) => { if (!c) { console.error("FAIL: " + m); fails++; } else console.log("  ok: " + m); };
 const rnd = (w, h, seed) => { let s = seed; const m = []; for (let r = 0; r < h; r++) { const row = []; for (let c = 0; c < w; c++) { s = (s * 1103515245 + 12345) >>> 0; row.push((s >> 16) & 1); } m.push(row); } return m; };

@@ -1,13 +1,4 @@
-// hold/deploy.mjs — THE DEPLOY, BUILT ON THIS PHONE FROM WHAT IT HOLDS. No network: everything Cloudflare's
-// Direct Upload needs is computed here, and one Shortcut only transmits it when there is a connection.
-//
-// Pages addresses an asset by BLAKE3 over its base64 and its extension, first 32 hex characters (what
-// wrangler computes). That hash is Cloudflare's, not ours: it is here because the API keys by it, and it
-// is used for nothing else. The calls the package is for, in order:
-//   1. GET  token_url, Authorization: auth                      → result.jwt
-//   2. POST upload_url, Authorization: Bearer <jwt>, JSON body: upload
-//   3. POST deploy_url, Authorization: auth, form: manifest, branch, _headers, _redirects (as files)
-// check-missing and upsert-hashes only save bandwidth, so a package uploads everything and skips them.
+// THE DEPLOY, BUILT ON THIS PHONE FROM WHAT IT HOLDS.
 
 const API = "https://api.cloudflare.com/client/v4";
 const enc = new TextEncoder();

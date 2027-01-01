@@ -1,14 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- Does the WebAuthn `prf` extension answer on this device, at this origin?
-
-     This is the one experiment that gates the keywrapper: prf is what turns a passkey from a
-     yes/no gesture into 32 stable bytes only this authenticator can produce. It has to be asked
-     for at create() — a credential minted without it can never be upgraded — so the probe mints a
-     THROWAWAY credential, evaluates prf twice, and reports whether the bytes came back and
-     whether they matched. Nothing is stored; the credential id lives in a variable on this page.
-
-     It binds to location.hostname as the RP ID. Run it somewhere you do not care about first. -->
+<!-- Does the WebAuthn `prf` extension answer on this device, at this origin? -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/icon.svg">

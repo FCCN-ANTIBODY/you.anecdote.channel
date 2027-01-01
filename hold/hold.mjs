@@ -1,15 +1,4 @@
-// hold/hold.mjs — HOLD THE SITE ON THIS PHONE, and read back exactly what is held.
-//
-// The node writes /.well-known/trade-node-files.json at build: every served file with its sha256 and
-// type, plus _headers and _redirects (read by Pages at deploy, never served, so they ride in the list).
-// hold() fetches that list and every file in it and checks each hash. A phone on bad wifi, with Safari
-// sent to the background mid-way, loses fetches all the time, so every file that checks is KEPT as it
-// lands, in the "you-holding" cache, and only what is still missing is fetched again (a file the
-// phone already holds with the same hash is never fetched again). Each fetch has a timeout, and a lost
-// one is tried again at a steady pace for as long as it takes: no backoff, no giving up. Only when every file of the list checks is the set moved into "you-held", which sw.js reads:
-// what is held is whole, and progress is never thrown away.
-// held() reads it back and checks the hashes again, so what a deploy sends is what was verified.
-// Every dependency is passed in, so the same code runs in the page and in a test.
+// HOLD THE SITE ON THIS PHONE, and read back exactly what is held.
 
 export const HELD = "you-held";
 export const HOLDING = "you-holding";
@@ -19,8 +8,7 @@ const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padSt
 const sha256 = async (subtle, bytes) => hex(await subtle.digest("SHA-256", bytes));
 const stopped = (signal) => { const e = new Error("stopped"); e.name = "AbortError"; e.reason = signal.reason; return e; };
 
-// One fetch, body included, that gives up after `ms` or when `signal` is aborted. iOS freezes a
-// backgrounded tab's network, and a frozen fetch never settles on its own.
+// One fetch, body included, that gives up after `ms` or when `signal` is aborted.
 async function fetchBytes(fetch, path, ms, signal) {
   const ctl = new AbortController();
   const stop = () => ctl.abort();
@@ -52,13 +40,7 @@ export async function holding({ caches }) {
   return { total: Object.keys(files).length, kept: Object.keys(files).filter((p) => keys.has(p)).length };
 }
 
-// progress({ kept, total, waiting }) after each file kept, and with waiting: true while the network is
-// out. An endurance game: a fetch that fails or hangs is tried again, at a steady pace, for as long as
-// the page asks (abort the signal to stop). There is no backoff and no giving up on the network.
-// A file that ARRIVES and does not match the list is different: the list is read again (the site may
-// have been deployed mid-hold) and the hold carries on against the new one; if the list stands and the
-// same file keeps arriving wrong, hold returns { whole: false, bad: [{ path, want, got, bytes, wantBytes }] }
-// so the page can say exactly what came instead. Otherwise it returns { whole: true, count, stamp }.
+// progress({ kept, total, waiting }) after each file kept, and with waiting: true while the network is out.
 export async function hold(opts) {
   const { fetch, caches, subtle, progress = () => {}, signal, timeout = 30000, parallel = 4, pause = 2000,
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = opts;
@@ -139,8 +121,7 @@ async function stampFrom(cache, list) {
   try { return r ? JSON.parse(await r.text()) : null; } catch { return null; }
 }
 
-// What is held: { list, files: Map(path -> { bytes, type }), extras, stamp }. Throws unless every file
-// in the held list is present and still hashes to what the list says.
+// What is held: { list, files: Map(path -> { bytes, type }), extras, stamp }.
 export async function held({ caches, subtle }) {
   const cache = await caches.open(HELD);
   const listRes = await cache.match(LIST);

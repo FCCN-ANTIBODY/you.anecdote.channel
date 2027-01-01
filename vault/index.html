@@ -1,18 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- vault/ — THE BACKSTAGE VAULT. Protected values live on the phone, sealed, and open one at a time.
-
-     The passkey derives an age identity at purpose "vault" (bottle/you-key.mjs, salt = <host>/vault/v1),
-     kept apart from the reader identity at "age" so publishing one recipient never names the other.
-     Only the PUBLIC half is remembered here, because sealing needs nothing more: adding a value takes no
-     gesture. Opening one always does — the identity is derived, used for that one value, and dropped.
-
-     WHAT IS KEPT ON THIS PHONE: the vault as ciphertext (localStorage "you.vault") and the vault
-     recipient. WHAT IS NEVER KEPT: any value in the clear, and the identity. A revealed value is shown
-     until you hide it, leave the page, or sixty seconds pass, whichever comes first.
-
-     WHAT LEAKS, SAID OUT LOUD: names, notes, sizes and seal times are plaintext, in storage and in an
-     export. Name things so that the list itself tells nobody anything you mind them knowing. -->
+<!-- vault/ — THE BACKSTAGE VAULT. Protected values live on the phone, sealed, and open one at a time. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/icon.svg">

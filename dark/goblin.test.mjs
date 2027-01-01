@@ -1,5 +1,4 @@
-// dark/goblin.test.mjs — the goblin (one owner; authority must pass authority), with software passkeys (P-256, DER signatures, the real
-// WebAuthn byte layout) standing in for the device-held keys.
+// the goblin (one owner; authority must pass authority), with software passkeys.
 import { judge, ownerStatement, handoverStatement, ownerChallenge, handoverChallenge, fingerprint } from "./goblin.mjs";
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "  ok: " : "  FAIL: ") + m); if (!c) fails++; };

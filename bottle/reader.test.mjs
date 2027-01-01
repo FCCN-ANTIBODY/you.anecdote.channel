@@ -1,7 +1,4 @@
-// node bottle/reader.test.mjs — the reader page's exact chain, on a bundle built here:
-// GIF -> frames -> verified transfer -> bundle header -> readPack -> the commit and its files.
-// Self-contained on purpose: this is the crux of the format, so it must prove itself from a bare
-// clone rather than from an artifact somebody's node happened to publish.
+// node bottle/reader.test.mjs — the reader page's exact chain, on a bundle built here.
 import { generateIdentity } from "../anecdote.channel/composer/sign.mjs";
 import { bottle, unbottle } from "./bottle.mjs";
 import { parseBundle } from "./bundle.mjs";

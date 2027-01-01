@@ -1,22 +1,4 @@
-// dark/goblin.mjs — THE GOBLIN: authority must pass authority. One owner, and plain hooks to keep it so.
-//
-// The rules a held bottle judges the next one by, carried in .bottle/ of the bottle itself. Kept this
-// simple on purpose; a fuller constitution is a later thing and does not belong here.
-//
-// A bottle names its owner in .bottle/owner.json: one passkey's public key, with that passkey's own
-// assertion over the owner statement, so the file proves itself. The key never leaves the device that
-// made it (the authenticator holds it, TPM-like): that is the supreme key control both anecdote and you
-// assume. Staff passkeys work under the owner and are expected in operation; none of them can be the
-// owner, and a team is made from the one, never ambiguously.
-//
-// The judge, run on this phone against the HELD bottle, before a newer one is taken forward:
-//   1. the new commit descends from the held one (the bottle carries recent commits for this);
-//   2. if the held bottle has no owner yet, the first owner that proves itself is pinned (first contact);
-//   3. if it has one, the new bottle names the same owner, or it carries .bottle/handover.json: the HELD
-//      owner's own assertion handing ownership to the new key, which must also prove itself.
-// Nothing else changes ownership. Whoever holds the domain, or the repository, can serve a bottle, but
-// cannot make this phone take a new owner without the old owner's device saying so. Removing a tool, or
-// carrying someone's fork of one, is just content, and the judge has no opinion on it.
+// THE GOBLIN: authority must pass authority. One owner, and plain hooks to keep it so.
 
 import { verifyProof } from "../frame/verify.mjs";
 import { descends } from "./dark.mjs";
@@ -62,7 +44,6 @@ export async function checkHandover(h, held, next) {
 const json = (rules, path) => { const b = rules?.get(path); if (!b) return null; try { return JSON.parse(td.decode(b)); } catch { throw new Error(path + " is not JSON"); } };
 
 // Judge `next` (an opened bottle: { commit, rules, objects }) against what is held ({ commit, owner }).
-// Returns the owner to hold with it (or null). Throws, saying why, when it must be refused.
 export async function judge(held, next) {
   if (held && held.commit !== next.commit.id && !descends(next.objects, next.commit.id, held.commit))
     throw new Error("refused: " + next.commit.id.slice(0, 7) + " does not descend from the held " + held.commit.slice(0, 7) + ". The held bottle stays.");

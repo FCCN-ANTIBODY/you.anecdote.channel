@@ -1,26 +1,9 @@
-// bottle/you-key.mjs — the reader's age identity, from the passkey, on every visit, stored nowhere.
-//
-// anecdote.channel D12: masks are DERIVED, not separately enrolled -- one credential, per-purpose
-// secrets from the WebAuthn prf extension with the purpose as the salt. This is that, for one purpose:
-// the 32 bytes prf returns for this origin's salt ARE an age X25519 scalar (age itself uses 32 random
-// bytes), so `encodeIdentity` turns them straight into an AGE-SECRET-KEY the composer's age battery
-// opens files with. The public half is printed once, as the enrollment still, and goes into
-// recipients.txt by a person's hand. That line is the arrangement.
-//
-// Two irreversibles, stated where they bite: the RP ID is location.hostname and a credential cannot
-// move; prf must be asked for at create() or it is never available for that credential.
-//
-// THE FALLBACK IS LABELLED, NOT HIDDEN. Where prf is absent, `mintFallback` makes a random identity
-// and keeps it in localStorage: a separately enrolled key, at rest in this browser, which D12 names as
-// the deniable escape hatch and which is strictly weaker than the derived one. The page says which it
-// is using.
+// the reader's age identity, from the passkey, on every visit, stored nowhere.
 
 import { encodeIdentity, recipientOf, mintAgeIdentity } from "../anecdote.channel/composer/age-mint.mjs";
 
 const te = new TextEncoder();
-// The purpose is the salt (D12: one credential, per-purpose secrets). "age" is the reader identity whose
-// public half goes into recipients.txt; "vault" is the backstage's, kept apart so publishing one recipient
-// never names the other. Changing a purpose string changes the identity: treat each as decide-once.
+// The purpose is the salt (D12: one credential, per-purpose secrets).
 const SALT = (purpose = "age") => te.encode(location.hostname + "/" + purpose + "/v1");
 const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
 const CRED = "you.credId";                // the credential id, so allowCredentials can name it (public, not secret)
@@ -39,10 +22,7 @@ export function capabilities() {
 // The passkeys made on this device, newest last. A person makes as many as they like; each is an account.
 export const accounts = () => { try { return JSON.parse(localStorage.getItem(ACCOUNTS) || "[]"); } catch { return []; } };
 
-// Mint a passkey with prf requested. Returns { enabled } -- if prf came back disabled, the credential
-// is useless for this and the caller should say so rather than fall through silently.
-// EVERY CALL IS A NEW ACCOUNT. The person names it (`label`, shown in their passkey picker); the RP name
-// is this host, so the system prompt says plainly which domain the passkey is for.
+// Mint a passkey with prf requested.
 export async function enroll(label = "") {
   const name = String(label || "").trim().slice(0, 64) || "account " + (accounts().length + 1);
   const c = await navigator.credentials.create({ publicKey: {
@@ -54,8 +34,7 @@ export async function enroll(label = "") {
     extensions: { prf: {} },
   }});
   const enabled = !!c.getClientExtensionResults().prf?.enabled;
-  // The credential's public key (SPKI) and algorithm: public, kept so a signature this passkey makes
-  // later -- the frame's presence statement -- can be checked by anyone holding the team record.
+  // The credential's public key (SPKI) and algorithm: public, kept so a signature this passkey makes later.
   const spki = c.response.getPublicKey ? c.response.getPublicKey() : null;
   const alg = c.response.getPublicKeyAlgorithm ? c.response.getPublicKeyAlgorithm() : null;
   const rec = { credId: b64u(c.rawId), spki: spki ? b64u(spki) : null, alg, label: name, at: new Date().toISOString() };
@@ -69,10 +48,6 @@ export async function enroll(label = "") {
 }
 
 // The gesture: assert with prf evaluated at this origin's salt → an age identity, in memory only.
-// `challenge` is optional: the frame passes the site's, so the same gesture also yields a signed
-// proof (`assertion`) the site checks against the account's public key (frame/verify.mjs).
-// `pick: true` names no credential, so the person picks which account from their passkey list;
-// `credId` names exactly one (the register wizard, after the person chose it from this device's list).
 export async function derive(purpose = "age", challenge = null, { pick = false, credId: only = null } = {}) {
   const credId = only || (pick ? null : localStorage.getItem(CRED));
   const a = await navigator.credentials.get({ publicKey: {

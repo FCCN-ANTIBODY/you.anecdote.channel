@@ -1,18 +1,4 @@
-// frame/verify.mjs — THE SITE'S HALF OF THE PROOF. Runs anywhere WebCrypto does: a page, a Worker, the
-// station under Node. No dependency.
-//
-// A proof is the passkey's assertion over a challenge the site chose. Checking it says: the person who
-// holds account `credId` was present (user verification), at the control point `youOrigin`, answering
-// exactly this challenge. Bind the challenge to the work -- e.g. sha256 of the order id plus a nonce --
-// and the proof is what dispatches it. Nothing here learns who the person is; an account is a key.
-//
-//   const r = await verifyProof({ proof, spki, alg, challenge, rpId: "you.discoverywritten.com",
-//                                 youOrigin: "https://you.discoverywritten.com", siteOrigin: "https://discoverywritten.com" });
-//   // r = { account, signCount, userVerified: true }   -- or it throws, saying what failed
-//
-// `spki`/`alg` are the account's public key, which the site keeps the first time it sees the account
-// (the frame passes them along when this device made the passkey). A site that sees the same credId
-// later with a different key refuses it: that is the whole of account continuity.
+// THE SITE'S HALF OF THE PROOF. Runs anywhere WebCrypto does: a page, a Worker, the station under Node.
 const subtle = globalThis.crypto.subtle;
 const te = new TextEncoder(), td = new TextDecoder();
 const unb64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -63,8 +49,7 @@ export async function verifyProof({ proof, spki, alg = -7, challenge, rpId, youO
   return { account: proof.credId, signCount, userVerified: true };
 }
 
-// A challenge bound to a piece of work: sha256("you/work/v1" || work id || nonce), base64url. The site
-// keeps the nonce with the job, and recomputes the challenge when the proof comes back.
+// A challenge bound to a piece of work: sha256("you/work/v1" || work id || nonce), base64url.
 export async function workChallenge(workId, nonce = b64u(globalThis.crypto.getRandomValues(new Uint8Array(16)))) {
   const h = await sha256(te.encode("you/work/v1\n" + workId + "\n" + nonce));
   return { challenge: b64u(h), nonce };

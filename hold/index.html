@@ -1,10 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- hold/ — KEEP THIS SITE ON THIS PHONE. Fetches the node's file list and every file in it, checks
-     each sha256, keeps each file that checks as it lands, and marks the set held only when all of it
-     checks (hold.mjs). Bad wifi or a trip to another app never loses what landed: the hold picks up
-     where it stopped, on its own, when the page is back in front or the network returns. With it held, the site opens
-     with no network (sw.js), and a deploy from this phone sends exactly what is held. -->
+<!-- hold/ — KEEP THIS SITE ON THIS PHONE. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/icon.svg">
@@ -62,10 +58,7 @@ if ("serviceWorker" in navigator) {
     .catch((e) => { $("sw").textContent = "no service worker: " + e.message; $("sw").className = "bad"; });
 } else { $("sw").textContent = "this browser has no service worker"; $("sw").className = "bad"; }
 
-// HOLDING: an endurance run. hold() itself never gives up on the network: it tries what is missing
-// again every 2 s, as long as it takes, with no backoff. When the page comes back to the front or the
-// network returns, the run in flight is dropped (iOS may have frozen its fetches) and a fresh one starts
-// at once from what was kept. A minute with nothing new is called stalled, out loud, and it carries on.
+// HOLDING: an endurance run. hold() itself never gives up on the network.
 let run = null, watch;
 const kick = () => { if (run) { run.kicked = true; run.pass?.abort(); } };
 const kb = (n) => n.toLocaleString() + " bytes";

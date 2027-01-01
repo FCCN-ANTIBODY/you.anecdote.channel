@@ -1,9 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- dark/ — DARK MODE. Take a site's pristine bottle onto this phone: one git pack of the real commit,
-     shelved by the site's own deploy at /.well-known/bottle.json. Only those bytes are fetched, in
-     ranges that are kept as they land, at a steady pace for as long as it takes. Every object is
-     checked by its id, and a held bottle is replaced only by one that descends from it (dark.mjs). -->
+<!-- dark/ — DARK MODE. Take a site's pristine bottle onto this phone. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/icon.svg">
@@ -92,9 +89,7 @@ function view(path, bytes) {
   v.scrollIntoView();
 }
 
-// An endurance run, like hold: fetchBottle never gives up on the network and never backs off. Coming
-// back to the front, or the network returning, drops the attempt in flight and starts again at once
-// from the ranges already kept.
+// An endurance run, like hold: fetchBottle never gives up on the network and never backs off.
 let run = null;
 const kick = () => { if (run) { run.kicked = true; run.pass?.abort(); } };
 async function take() {
@@ -124,8 +119,7 @@ async function take() {
 }
 $("go").onclick = take;
 $("stop").onclick = () => { if (run) { run.stop = true; kick(); } };
-// THE GOBLIN'S PAPERS. Made here, with the passkey's own signature; committed to the site by a person,
-// through GitHub, like any other change. Nothing here changes what this phone holds.
+// THE GOBLIN'S PAPERS. Made here, with the passkey's own signature.
 const gsay = (t, c = "muted") => { $("gstatus").className = c; $("gstatus").textContent = t; };
 for (const a of accounts().filter((a) => a.spki)) $("acct").append(Object.assign(document.createElement("option"), { value: a.credId, textContent: a.label }));
 if (!$("acct").options.length) { $("acct").append(new Option("no passkey made on this device here (make one at /account/)", "")); $("claim").disabled = $("hand").disabled = true; }

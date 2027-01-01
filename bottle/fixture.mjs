@@ -1,11 +1,4 @@
-// bottle/fixture.mjs — a real git bundle, built here, for the tests that prove the round trip.
-//
-// These tests used to read `bottles/control.bundle` — a PUBLISHED ARTIFACT, which belongs to the
-// node that hosts an instance and not to this engine. Depending on it meant the crux of the whole
-// format only got tested where somebody had already published, and skipped everywhere else. So the
-// fixture is built: a repository made in a temp directory, committed, and bundled by real `git`.
-// The engine can now prove its own codec from a bare clone, which is the only place that proof is
-// worth anything.
+// a real git bundle, built here, for the tests that prove the round trip.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";

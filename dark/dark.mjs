@@ -1,18 +1,4 @@
-// dark/dark.mjs — DARK MODE: take a site's pristine bottle onto this phone, and open it as it was.
-//
-// A site's deploy shelves its own source at /.well-known/bottle.json + bottle.pack[.N] (discoverywritten.com's
-// tools/bottle): one git packfile of the real commit, the site's folder whole. This fetches ONLY those
-// bytes. Each part comes down in ranges, and every range that lands is kept, so a cut download resumes
-// where it stopped; a server that won't do ranges gets whole parts instead. A lost fetch is tried again
-// at a steady pace for as long as it takes: no backoff, no giving up (an endurance game). The pack is
-// checked once as a whole (size and sha256 from bottle.json), then read with git-enough, which computes
-// every object's id from its bytes, and walked from the commit down: every tree and file the bottle
-// says it carries must be there, under the id its parent names. Then it is held, by commit.
-//
-// The leash: a held bottle is the known-good source. A newer one is only taken forward when its commit
-// descends from the held one (bottle.pack carries recent commit objects for exactly this check) and the
-// held bottle's one owner stays, or hands over by its own signature (goblin.mjs).
-// Every dependency is passed in, so the same code runs in the page and in a test.
+// DARK MODE: take a site's pristine bottle onto this phone, and open it as it was.
 
 import { judge } from "./goblin.mjs";
 import { readPack } from "../anecdote.channel/git-enough/unpack.mjs";
@@ -39,8 +25,7 @@ async function timed(fetch, url, init, ms, signal) {
   } finally { clearTimeout(t); signal?.removeEventListener("abort", stop); }
 }
 
-// Fetch the bottle from `from` (an origin, e.g. https://discoverywritten.com). progress({ got, total,
-// waiting }). Returns { shelf, pack } with the pack whole and its sha256 checked.
+// Fetch the bottle from `from` (an origin, e.g. https://discoverywritten.com). progress({ got, total, waiting }).
 export async function fetchBottle({ fetch, caches, subtle, from, progress = () => {}, signal,
   timeout = 30000, pause = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const wait = async () => { if (signal?.aborted) throw stopped(); progress({ ...seen, waiting: true }); await sleep(pause); };
@@ -102,9 +87,7 @@ export async function fetchBottle({ fetch, caches, subtle, from, progress = () =
   return { shelf, pack };
 }
 
-// Open a pack against its shelf: every object id computed from its bytes, then walked from the commit:
-// the commit, its tree, and each carried folder whole must be present. Returns { commit, files } with
-// files: Map(path -> bytes) for the shelf's site folder (paths relative to it, leading "/").
+// Open a pack against its shelf: every object id computed from its bytes, then walked from the commit.
 export async function openBottle(shelf, pack, { inflate } = {}) {
   const { objects } = await readPack(pack, inflate ? { inflate } : {});
   const need = (oid, type, what) => {
@@ -144,10 +127,7 @@ export function descends(objects, newer, held) {
   return false;
 }
 
-// Hold an opened bottle (openBottle's result plus its shelf and pack) for `from`, and drop its landed
-// ranges. The held bottle's rules judge it first (goblin.mjs): it must descend from the held commit and
-// keep the held owner, or carry that owner's own handover. There is no inline way around that: breaking
-// trust is not a tap.
+// Hold an opened bottle (openBottle's result plus its shelf and pack) for `from`, and drop its landed ranges.
 export async function holdBottle({ caches, from, shelf, pack, opened }) {
   const dark = await caches.open(DARK);
   const prior = await dark.match(key(from, "bottle.json"));

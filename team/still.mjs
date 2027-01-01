@@ -1,5 +1,4 @@
-// team/still.mjs — draw one QR still on a canvas, and read stills off the camera. Both use the apex's own
-// QR code (composer), the same as bottles/catch.html, so nothing here depends on a third party.
+// draw one QR still on a canvas, and read stills off the camera.
 import { encodeQR } from "../anecdote.channel/composer/qr-encode.mjs";
 import { decodeImage } from "../anecdote.channel/composer/qr-decode.mjs";
 

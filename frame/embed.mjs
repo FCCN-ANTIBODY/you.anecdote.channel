@@ -1,17 +1,4 @@
-// frame/embed.mjs — THE PAGE'S HALF. Copy this file into a page on your domain that wants the passkey;
-// it is not imported cross-origin (the node sends no CORS headers), and a page should pin what it runs.
-//
-//   import { embedYou } from "./embed.mjs";
-//   import { workChallenge, verifyProof } from "./verify.mjs";
-//   const you = await embedYou(document.querySelector("#passkey"), "https://you.discoverywritten.com");
-//   const { challenge, nonce } = await workChallenge(orderId);        // keep the nonce with the job
-//   const { account, recipient, proof } = await you.prove({ challenge, reason: "start this order" });
-//   // send { orderId, nonce, account, proof } to whoever dispatches the work; it runs verifyProof.
-//   // seal deliveries for this account to `recipient`; later: const { plaintext } = await you.open(sealed)
-//   // the person's own tools: const { values } = await you.release(["CLOUDFLARE_PAGES_TOKEN"], { reason: "deploy you" })
-//
-// The frame shows its own buttons; the person taps there. Calls resolve with the frame's answer or reject
-// with its error ("cancelled", "superseded…"). Only pages on the control point's own domain are answered.
+// THE PAGE'S HALF. Copy this file into a page on your domain that wants the passkey; it is not imported cross-origin.
 const PROTOCOL = "you.frame/v2";
 
 export function embedYou(slot, youOrigin, { height = 140 } = {}) {

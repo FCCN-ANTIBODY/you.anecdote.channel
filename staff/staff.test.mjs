@@ -1,5 +1,4 @@
-// node staff/staff.test.mjs — register, check, acknowledge, publish, re-verify, refuse. A software
-// authenticator signs the way a passkey does (P-256, DER, the real authenticator-data layout).
+// node staff/staff.test.mjs — register, check, acknowledge, publish, re-verify, refuse.
 import { mintAgeIdentity } from "../anecdote.channel/composer/age-mint.mjs";
 import { registrationChallenge, encodeBundle, parseBundle, checkRegistration, empty, acknowledge, withdraw, parseRegistry, verifyRegistry, fingerprint, shortPrint } from "./staff.mjs";
 let fails = 0; const ok = (c, m) => { if (!c) { console.error("FAIL: " + m); fails++; } else console.log("  ok: " + m); };
