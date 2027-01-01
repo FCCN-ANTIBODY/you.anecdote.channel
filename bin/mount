@@ -1,15 +1,5 @@
 #!/bin/zsh
-# mount — check out each submodule sparsely, to exactly what mounts.txt says.
-#
-#     bin/mount          apply mounts.txt. Idempotent.
-#     bin/mount check    say whether the working tree matches it; exit 1 if not.
-#
-# Git records a pin. It does not record which part of the pinned tree you meant
-# to have on disk, and a plain `git submodule update --init` checks out all of
-# it -- 50 MB of apex for 1.7 MB of tools, uploaded to the edge on the next
-# deploy. This is the local half of the mount, the way `bin/library origin --go`
-# on station-node is the local half of a remote: written to .git, re-applied by
-# a verb, never trusted to survive a reclone on its own.
+# check out each submodule sparsely, to exactly what mounts.txt says.
 emulate -L zsh
 set -euo pipefail
 cd "${0:A:h:h}"

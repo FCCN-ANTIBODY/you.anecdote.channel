@@ -1,12 +1,4 @@
-// bottle/bundle.mjs — the v2 git bundle container: a header over a packfile.
-//
-//   # v2 git bundle
-//   -<oid>                 (a prerequisite, zero or more: what the receiver must already have)
-//   <oid> <refname>        (one or more)
-//   <blank line>
-//   PACK…                  (git-enough/unpack.mjs reads this part)
-//
-// The one item that goes both ways. Pure, browser-native; the pack is left to git-enough.
+// the v2 git bundle container: a header over a packfile.
 
 const td = new TextDecoder();
 

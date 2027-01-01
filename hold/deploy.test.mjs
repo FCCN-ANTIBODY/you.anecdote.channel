@@ -1,5 +1,4 @@
-// hold/deploy.test.mjs — the package a phone builds from what it holds: Pages' keys against BLAKE3's
-// reference vectors and a key wrangler made, and the package's shape.
+// the package a phone builds from what it holds.
 import { blake3, base64, hex, assetKey, projectOf, pack } from "./deploy.mjs";
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "  ok: " : "  FAIL: ") + m); if (!c) fails++; };

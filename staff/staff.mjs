@@ -1,19 +1,4 @@
-// staff/staff.mjs — THE STAFF REGISTRY: the You users this control point acknowledges, in public.
-//
-// THE BASE CASE of "a You user can manage data piles they run here": before anything is delegated to an
-// account, the operator has to be able to say, publicly and checkably, *this passkey is someone I know*.
-// The registry is that sentence, once per person, and the role it grants today is one word: "edit".
-//
-// HOW AN ENTRY IS MADE. The user runs the wizard (register/) on their own phone and picks ONE of their
-// passkeys. The wizard signs a registration statement with it and shows a tiny bundle as one QR still:
-//   { t, n: moniker, r: age recipient, c: credential id, k: public key (SPKI), a: alg, at, p: proof }
-// The operator's camera reads it (staff/), this module re-checks the proof, and the operator
-// acknowledges it. The entry keeps the proof, so ANYONE holding the published list can re-verify that
-// each listed key really signed its own registration at this control point (verifyRegistry, bin/staff).
-//
-// WHAT IS PUBLIC. Everything here is public by design: moniker, key, fingerprint, recipient, proof. A
-// registry is a list of acknowledgements, not of secrets. The fingerprint -- sha256 of the SPKI, base64url
-// -- is the short form a person compares by eye. Nothing in it says who a person is beyond the moniker.
+// THE STAFF REGISTRY: the You users this control point acknowledges, in public.
 import { verifyProof } from "../frame/verify.mjs";
 
 export const SCHEMA = "you.staff/v1", BUNDLE = "you.register/v1";
@@ -28,8 +13,7 @@ export const fingerprint = async (spki) => b64u(await sha(unb64u(spki)));
 // The short form for reading aloud: first 12 characters, in groups of four.
 export const shortPrint = (fp) => fp.slice(0, 12).replace(/(.{4})(?=.)/g, "$1 ");
 
-// What the passkey signs to register: the domain, the moniker, the recipient, the time. Binding the
-// recipient means a published entry's recipient is one the key holder chose, not one added later.
+// What the passkey signs to register: the domain, the moniker, the recipient, the time.
 export async function registrationChallenge({ rpId, moniker, recipient, at }) {
   return b64u(await sha(te.encode(["you/register/v1", rpId, moniker, recipient, at].join("\n"))));
 }

@@ -1,21 +1,8 @@
-// bottle/gif.mjs — a GIF89a codec for the STORED rendering of a bottle, and nothing more.
-//
-// bottles.anecdote.channel/README.md: the stored rendering is "a QR for ants" — one module to one pixel,
-// no quiet zone, zero-frame-time GIF, read by a program that already holds the file. So this is a
-// two-colour, full-frame, delay-0 animated GIF, encoded and decoded here in ~200 lines so the same code
-// runs in Node (bin/publish) and in a tab (bottles/index.html) with nothing vendored. Index 1 is black,
-// which is a module that is ON.
-//
-// Deliberately narrow: no interlace, no transparency, no local palettes on encode. Decode tolerates the
-// standard extension blocks and a local palette, and rejects interlace by name rather than misreading it.
+// a GIF89a codec for the STORED rendering of a bottle, and nothing more.
 
 const te = new TextEncoder();
 
 // ---- LZW ----------------------------------------------------------------------------------------------
-// The GIF flavour: LSB-first bit packing, a CLEAR up front, the encoder widening its code just BEFORE it
-// adds the entry that would not fit, the decoder widening just AFTER -- which keeps them in step because
-// the decoder's table runs one entry behind the encoder's. KwKwK is the one code the decoder has not got
-// yet: it is the previous string plus that string's own first byte.
 
 function lzwEncode(indices, minCodeSize) {
   const CLEAR = 1 << minCodeSize, EOI = CLEAR + 1;

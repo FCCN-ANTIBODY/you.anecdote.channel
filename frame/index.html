@@ -1,19 +1,6 @@
 <!doctype html>
 <html lang="en">
-<!-- frame/ — THE GESTURE, EMBEDDED. A page on this domain iframes it to ask for a passkey without leaving
-     itself: the helm's services, present on a page on demand.
-
-     The ask names the domain in plain words, because that is what the passkey is for and what the
-     system prompt will show: "a passkey for you.<apex>". The person either uses one of theirs (the
-     platform picker lists every account they made here) or makes a new one -- as many as they like.
-
-     The tap happens HERE, on this frame's own button: WebAuthn needs user activation in the frame that
-     calls it. A NEW passkey is always made top-level, in a small window at this origin
-     (account/#for-frame), which hands the public record back: Safari refuses to make one inside a frame,
-     and one path everywhere is easier to trust than two.
-
-     Who may embed, and what a page gets, are frame.mjs; the page's side is embed.mjs; checking the proof
-     is verify.mjs. -->
+<!-- frame/ — THE GESTURE, EMBEDDED. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>you — passkey</title>

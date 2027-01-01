@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-// bin/staff verify <staff.json | https://…/.well-known/you/staff.json> [--rp you.<apex>]
-// Re-verifies every acknowledged entry from the published file alone: each listed passkey signed its own
-// registration (moniker, recipient, time) at this control point, with user verification. Exits non-zero if
-// any entry does not. The rp defaults to "you." + the file's domain.
+// bin/staff verify <staff.json | https://…/.well-known/you/staff.json> [--rp you.<apex>] Re-verifies every…
 import { readFile } from "node:fs/promises";
 import { parseRegistry, verifyRegistry, shortPrint } from "../staff/staff.mjs";
 const [cmd, src, ...rest] = process.argv.slice(2);

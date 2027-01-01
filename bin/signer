@@ -1,12 +1,5 @@
 #!/usr/bin/env node
-// signer — the station's bottling identity, where the node places it (`bin/host path signer`).
-//
-//     bin/signer         where it lives and its fingerprint, or that there is none
-//     bin/signer mint    make one. Refuses if a key is already there.
-//
-// MINTING IS A DECISION, SO IT IS ITS OWN VERB. `bin/publish` used to mint on first use, which meant a
-// lost key file was silently replaced by a new identity. Now publish only reads, and stops without a key.
-// This never overwrites: replacing an identity means moving the old key away yourself, on purpose.
+// the station's bottling identity, where the node places it (`bin/host path signer`).
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";

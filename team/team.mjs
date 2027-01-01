@@ -1,14 +1,4 @@
-// team/team.mjs — the team record: the passkeys this phone helped spawn on other devices, by QR.
-//
-// THE WALK. This phone shows an invite (a join link carrying a one-time code). The other person scans it,
-// mints their own passkey top-level at this origin (join.html), and shows back ONE still: their age
-// recipient, their credential id and public key, and the code. This phone's camera reads it and the
-// record gains a member -- only if the code is one this phone issued, unused, and not stale.
-//
-// The record holds PUBLIC halves only. It exports as JSON and as recipients.txt lines, so sealing to the
-// team is the existing bin/publish path, unchanged. What it proves is narrow and stated: this phone was
-// shown this still in answer to this invite. Presence is the authentication; the code only ties the
-// answer to the asking.
+// the team record: the passkeys this phone helped spawn on other devices, by QR.
 export const SCHEMA = "you.team/v1", JOIN = "you.join/v1";
 export const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 const RECIPIENT = /^age1[02-9ac-hj-np-z]{58}$/;

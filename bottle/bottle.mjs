@@ -1,13 +1,4 @@
-// bottle/bottle.mjs — bytes → the stored bottle (a GIF of QR frames), and back, with the camera off.
-//
-// The identity property the operator named: transferring the QR video IS transferring the bytes. So
-// the encoder and the reader are the same modules the press would use with a camera — transfer.mjs's
-// signed envelope, carrier.mjs's frame strings and session, qr-enough's matrices — composed here with a
-// GIF where a screen would be. Nothing new is defined; a stored bottle is a recording of a broadcast.
-//
-// BLOCKS, NOT DROPLETS, for the stored form: a file has no frame loss, and a block cut with no loss is
-// exactly its floor — zero overhead (#244's finding). ecLevel L for the same reason: the reader is a
-// program holding the file, and Reed–Solomon inside each code is repair for a camera that is not there.
+// bytes → the stored bottle (a GIF of QR frames), and back, with the camera off.
 
 import { packTransfer, verifyTransfer, transferId } from "../anecdote.channel/composer/transfer.mjs";
 import { frameTransfer, carrierSession } from "../anecdote.channel/composer/carrier.mjs";

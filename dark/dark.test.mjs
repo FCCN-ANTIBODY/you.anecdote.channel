@@ -1,5 +1,4 @@
-// dark/dark.test.mjs — fetchBottle / openBottle / holdBottle against a real git pack made here by git, a
-// server that does (or refuses) ranges and drops fetches, and an in-memory Cache API.
+// fetchBottle / openBottle / holdBottle against a real git pack made here by git, a server that does.
 import { fetchBottle, openBottle, holdBottle, heldBottle, descends, CHUNK, LANDING } from "./dark.mjs";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
